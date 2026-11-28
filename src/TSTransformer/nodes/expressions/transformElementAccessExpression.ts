@@ -34,6 +34,14 @@ export function transformElementAccessExpressionInner(
 	const memberType = state.typeChecker.getNonOptionalType(state.getType(node));
 	addIndexDiagnostics(state, node, memberType, receiverType);
 
+	// `(foo())[n]` indexes the same LuaTuple as `foo()[n]`, and a JSX element can only be indexed in parentheses
+	// Luau parentheses would keep just the first value, so drop them and let the LuaTuple checks below see the call
+	if (isLuaTupleType(state)(receiverType)) {
+		while (luau.isParenthesizedExpression(expression)) {
+			expression = expression.expression;
+		}
+	}
+
 	const indexPrereqs = new Prereqs();
 	const index = transformExpression(state, indexPrereqs, argumentExpression);
 

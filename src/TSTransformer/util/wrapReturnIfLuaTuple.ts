@@ -6,11 +6,15 @@ import { skipUpwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
 
-function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
+// JSX elements compile to a call of the JSX factory, which can return a LuaTuple too
+type LuaTupleSource = ts.CallExpression | ts.JsxElement | ts.JsxSelfClosingElement;
+
+function shouldWrapLuaTuple(state: TransformState, node: LuaTupleSource, exp: luau.Expression) {
 	if (!luau.isCall(exp)) {
 		return true;
 	}
 
+	const isOptionalCall = ts.isCallExpression(node) && node.questionDotToken !== undefined;
 	const child = skipUpwards(node);
 	const parent = child.parent;
 
@@ -30,7 +34,7 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 		ts.isArrayBindingPattern(parent.name) &&
 		!arrayBindingPatternContainsHoists(state, parent.name) &&
 		!arrayLikeExpressionContainsSpread(parent.name) &&
-		node.questionDotToken === undefined
+		!isOptionalCall
 	) {
 		return false;
 	}
@@ -40,7 +44,7 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 		ts.isAssignmentExpression(parent) &&
 		ts.isArrayLiteralExpression(parent.left) &&
 		!arrayLikeExpressionContainsSpread(parent.left) &&
-		node.questionDotToken === undefined
+		!isOptionalCall
 	) {
 		return false;
 	}
@@ -63,7 +67,7 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 	return true;
 }
 
-export function wrapReturnIfLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
+export function wrapReturnIfLuaTuple(state: TransformState, node: LuaTupleSource, exp: luau.Expression) {
 	if (
 		isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node))) &&
 		shouldWrapLuaTuple(state, node, exp)

@@ -1,0 +1,28 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`indexes a parenthesized LuaTuple call like an unparenthesized one 1`] = `
+"local function pair()
+	return "first", 2
+end
+print((pair()), (select(2, pair())), (select(2, pair())))
+return nil
+"
+`;
+
+exports[`wraps JSX elements whose factory returns a LuaTuple like calls that return one 1`] = `
+"-- @jsx createTuple
+local function createTuple(tag)
+	return tag, 1
+end
+local element = { createTuple("frame") }
+print(element[1])
+print((select(2, createTuple("frame"))))
+createTuple("frame")
+local function make()
+	return createTuple("frame")
+end
+local tag, count = createTuple("frame")
+print({ make() }, tag, count)
+return nil
+"
+`;

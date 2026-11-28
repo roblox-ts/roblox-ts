@@ -8,6 +8,7 @@ import { transformJsxTagName } from "TSTransformer/nodes/jsx/transformJsxTagName
 import { transformEntityName } from "TSTransformer/nodes/transformEntityName";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { createMapPointer, MapPointer } from "TSTransformer/util/pointer";
+import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 export function transformJsx(
@@ -44,5 +45,5 @@ export function transformJsx(
 
 	args.push(...transformedChildren);
 
-	return luau.call(createElementExpression, args);
+	return wrapReturnIfLuaTuple(state, node, luau.call(createElementExpression, args));
 }
