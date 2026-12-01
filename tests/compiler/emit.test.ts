@@ -99,6 +99,38 @@ it("places Luau directives before the compiler header", () => {
 	);
 });
 
+it("keeps detached comments and directives, and drops comments attached to erased statements", () => {
+	const project = createTestProject({ noCompilerHeader: false });
+	const source = [
+		"//!strict",
+		"// File header",
+		"",
+		"/** Type alias documentation */",
+		"type Value = number;",
+		"",
+		"// Section header",
+		"",
+		"// Interface documentation",
+		"interface Named { name: string }",
+		"",
+		"// Printed value",
+		"print(1);",
+		"// End of file",
+		"",
+	].join("\n");
+
+	expect(project.compileSource(source)).toBe(
+		`--!strict\n-- Compiled with roblox-ts v${COMPILER_VERSION}\n-- File header\n-- Section header\n-- Printed value\nprint(1)\n-- End of file\nreturn nil\n`,
+	);
+});
+
+it("keeps attached Luau directives when the first statement is erased", () => {
+	const project = createTestProject();
+	const source = "//!native\n// Erased declaration\ndeclare const value: number;\nprint(1);";
+
+	expect(project.compileSource(source)).toBe("--!native\nprint(1)\nreturn nil\n");
+});
+
 it.each(["!strict", "[[ note"])("renders a one-line block comment starting with %s after a space", text => {
 	for (const source of [`/*${text}*/`, `/*\n${text}\n*/`]) {
 		const project = createTestProject();
