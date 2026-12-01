@@ -38,15 +38,15 @@ export function transformStatementList(
 	// iterate through each statement in the `statements` array
 	for (const statement of statements) {
 		const transformedStatements = transformStatement(state, statement);
+		const hoistDeclaration = createHoistDeclaration(state, statement);
+		const exportNames = exportInfo?.mapping.get(statement);
 
-		// iterate through each of the leading comments of the statement
 		if (state.compilerOptions.removeComments !== true) {
-			luau.list.pushList(result, state.getLeadingComments(statement));
+			const emits =
+				!luau.list.isEmpty(transformedStatements) || hoistDeclaration !== undefined || !!exportNames?.length;
+			luau.list.pushList(result, state.getLeadingComments(statement, emits));
 		}
 
-		// check statement for hoisting
-		// hoisting is the use of a variable before it was declared
-		const hoistDeclaration = createHoistDeclaration(state, statement);
 		if (hoistDeclaration) {
 			luau.list.push(result, hoistDeclaration);
 		}
@@ -59,20 +59,16 @@ export function transformStatementList(
 		}
 
 		// namespace export handling
-		if (exportInfo) {
-			const containerId = exportInfo.id;
-			const exportMapping = exportInfo.mapping.get(statement);
-			if (exportMapping !== undefined) {
-				for (const exportName of exportMapping) {
-					luau.list.push(
-						result,
-						luau.create(luau.SyntaxKind.Assignment, {
-							left: luau.property(containerId, exportName),
-							operator: "=",
-							right: luau.id(exportName),
-						}),
-					);
-				}
+		if (exportInfo && exportNames) {
+			for (const exportName of exportNames) {
+				luau.list.push(
+					result,
+					luau.create(luau.SyntaxKind.Assignment, {
+						left: luau.property(exportInfo.id, exportName),
+						operator: "=",
+						right: luau.id(exportName),
+					}),
+				);
 			}
 		}
 	}
