@@ -73,9 +73,24 @@ function addFinalizers(
 	}
 }
 
-function canSkipClone(state: TransformState, initializer: ts.VariableDeclarationList, id: ts.Identifier): boolean {
-	// is symbol used in initializer (besides its definition)
-	return !ts.FindAllReferences.Core.isSymbolReferencedInFile(id, state.typeChecker, id.getSourceFile(), initializer);
+function getInitializerReferences(state: TransformState, initializer: ts.VariableDeclarationList, id: ts.Identifier) {
+	const declaration = getAncestor(id, ts.isVariableDeclaration);
+	assert(declaration);
+
+	let referenced = false;
+	const needsHoist = ts.FindAllReferences.Core.eachSymbolReferenceInFile(
+		id,
+		state.typeChecker,
+		id.getSourceFile(),
+		token => {
+			referenced = true;
+			if (token.pos < declaration.end) {
+				return true;
+			}
+		},
+		initializer,
+	);
+	return { referenced, needsHoist };
 }
 
 function isIdWriteOrAsyncRead(state: TransformState, forStatement: ts.ForStatement, id: ts.Identifier) {
@@ -113,19 +128,6 @@ function transformForStatementFallback(state: TransformState, node: ts.ForStatem
 	const hasWriteOrAsyncRead = new Set<ts.Symbol>();
 	const skipClone = new Set<ts.Symbol>();
 
-	if (initializer && ts.isVariableDeclarationList(initializer)) {
-		for (const id of variables) {
-			const symbol = state.typeChecker.getSymbolAtLocation(id);
-			assert(symbol);
-			if (isIdWriteOrAsyncRead(state, node, id)) {
-				hasWriteOrAsyncRead.add(symbol);
-			}
-			if (canSkipClone(state, initializer, id)) {
-				skipClone.add(symbol);
-			}
-		}
-	}
-
 	if (initializer) {
 		if (ts.isVariableDeclarationList(initializer)) {
 			if (isVarDeclaration(initializer)) {
@@ -135,13 +137,27 @@ function transformForStatementFallback(state: TransformState, node: ts.ForStatem
 			for (const id of variables) {
 				const symbol = state.typeChecker.getSymbolAtLocation(id);
 				assert(symbol);
-				if (hasWriteOrAsyncRead.has(symbol)) {
-					if (skipClone.has(symbol)) {
-						state.symbolToIdMap.set(symbol, luau.tempId(id.getText()));
-					} else {
-						const copyId = luau.tempId(`${id.getText()}Copy`);
-						state.symbolToIdMap.set(symbol, copyId);
+				if (!isIdWriteOrAsyncRead(state, node, id)) {
+					continue;
+				}
+				hasWriteOrAsyncRead.add(symbol);
+
+				const { referenced, needsHoist } = getInitializerReferences(state, initializer, id);
+				if (referenced) {
+					const copyId = luau.tempId(`${id.getText()}Copy`);
+					state.symbolToIdMap.set(symbol, copyId);
+
+					// an initializer closure must see the local even before its assignment is emitted
+					if (needsHoist) {
+						luau.list.push(
+							result,
+							luau.create(luau.SyntaxKind.VariableDeclaration, { left: copyId, right: undefined }),
+						);
+						state.isHoisted.set(symbol, true);
 					}
+				} else {
+					skipClone.add(symbol);
+					state.symbolToIdMap.set(symbol, luau.tempId(id.getText()));
 				}
 			}
 
