@@ -79,3 +79,39 @@ it.each([
 	expect(output).toContain("local _exp");
 	expect(output).toMatchSnapshot();
 });
+
+it("omits the fallthrough flag when a case only falls into default", () => {
+	const output = createTestProject().compileSource(`
+		function handle(value: number) {
+			switch (value) {
+				case 1:
+					print("one");
+					break;
+				case 2:
+					print("two");
+				default:
+					print("default");
+			}
+		}
+	`);
+	expect(output).not.toContain("_fallthrough");
+	expect(output).toMatchSnapshot();
+});
+
+it("keeps the fallthrough flag when a case falls into another case", () => {
+	const output = createTestProject().compileSource(`
+		function handle(value: number) {
+			switch (value) {
+				case 1:
+					print("one");
+				case 2:
+					print("two");
+					break;
+				default:
+					print("default");
+			}
+		}
+	`);
+	expect(output).toContain("_fallthrough");
+	expect(output).toMatchSnapshot();
+});

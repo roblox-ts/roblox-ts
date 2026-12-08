@@ -200,7 +200,8 @@ export function transformSwitchStatement(state: TransformState, node: ts.SwitchS
 
 			canFallThroughTo = canFallThroughFrom;
 
-			if (canFallThroughFrom) {
+			// the flag is only written when a following case clause can read it; falling into `default` needs none
+			if (canFallThroughFrom && shouldUpdateFallThroughFlag) {
 				isFallThroughFlagNeeded = true;
 			}
 		} else {
