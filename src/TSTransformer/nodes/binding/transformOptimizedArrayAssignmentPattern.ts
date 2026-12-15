@@ -28,7 +28,7 @@ function transformDestination(state: TransformState, element: ts.Expression, val
 	const before = new Prereqs();
 	const after = new Prereqs();
 	let binding: luau.TemporaryIdentifier | undefined;
-	let skipValue = ts.isOmittedExpression(element);
+	let skipValue: "omitted" | "default" | undefined = ts.isOmittedExpression(element) ? "omitted" : undefined;
 	const valuePrereqs = new Prereqs();
 
 	if (ts.isBinaryExpression(element)) {
@@ -40,7 +40,7 @@ function transformDestination(state: TransformState, element: ts.Expression, val
 			// a known nil runs its default at the destination, after earlier stores
 			if (luau.isNilLiteral(value)) {
 				transformAssignmentPatternElement(state, after, element, fallbackPrereqs, fallback);
-				skipValue = true;
+				skipValue = "default";
 			}
 		} else if (
 			value &&
@@ -82,8 +82,11 @@ type Destination = ReturnType<typeof transformDestination>;
 function getParallelSetup(targets: ReadonlyArray<Destination>) {
 	const setup = new EffectSummary();
 	const stores = new EffectSummary();
-	for (const { target, address, binding, after, skipValue } of targets) {
-		if ((binding && !skipValue) || !luau.list.isEmpty(after.statements) || !effectsCommute(address, stores)) {
+	for (const { target, address, binding, skipValue } of targets) {
+		if (skipValue === "omitted") {
+			continue;
+		}
+		if (binding || !effectsCommute(address, stores)) {
 			return undefined;
 		}
 
@@ -112,7 +115,7 @@ function planValues(
 
 		// a final call can supply multiple values across separate stores
 		const count = dest && i === expressions.length - 1 && luau.isCall(expression) ? targets.length - i : 1;
-		const discard = !dest || (dest.skipValue && count === 1);
+		const discard = !dest || (dest.skipValue !== undefined && count === 1);
 		let capture = false;
 		let lateRead = false;
 
