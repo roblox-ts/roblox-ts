@@ -1,5 +1,6 @@
 import luau from "@roblox-ts/luau-ast";
 import { errors } from "Shared/diagnostics";
+import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
@@ -13,10 +14,54 @@ import { tryMarkBuiltinMember } from "TSTransformer/util/evaluation/builtins";
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
 import { offset } from "TSTransformer/util/offset";
-import { skipUpwards } from "TSTransformer/util/traversal";
+import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
+
+function returnsMultipleValues(state: TransformState, receiver: ts.Expression, parenthesized: boolean) {
+	const call = skipDownwards(receiver);
+	if (!ts.isCallExpression(call)) {
+		return false;
+	}
+
+	// use the callee's return type before any assertions on the indexed expression
+	const isTuple = isLuaTupleType(state);
+	const type = state.typeChecker.getTypeAtLocation(call);
+	if (!isTuple(state.typeChecker.getNonOptionalType(type))) {
+		// a non-null assertion can narrow a nullable tuple without establishing how the call returns it
+		return !parenthesized && type.isUnion() && isTuple(state.typeChecker.getNonNullableType(type));
+	}
+
+	const signature = state.typeChecker.getResolvedSignature(call);
+	assert(signature);
+	const original = signature.target ?? signature;
+	const result = state.typeChecker.getNonOptionalType(original.getReturnType());
+	if (isTuple(result)) {
+		return true;
+	}
+	if (!result.isTypeParameter()) {
+		return false;
+	}
+
+	// specialized callback and iterator signatures adopt the tuple return convention
+	if (!original.typeParameters?.includes(result)) {
+		const declaration = original.declaration;
+		return (
+			!!declaration &&
+			(ts.isTypeAliasDeclaration(declaration.parent) || ts.isCallSignatureDeclaration(declaration))
+		);
+	}
+
+	// a direct T input is already stored, even when a callback also returns T
+	const inputs = original.parameters.map(parameter => state.typeChecker.getTypeOfSymbol(parameter));
+	if (inputs.includes(result)) {
+		return false;
+	}
+
+	// keep the original calling convention unless a callback can forward multiple returns
+	return !parenthesized || inputs.some(input => input.getCallSignatures().some(cb => cb.getReturnType() === result));
+}
 
 export function transformElementAccessExpressionInner(
 	state: TransformState,
@@ -53,14 +98,22 @@ export function transformElementAccessExpressionInner(
 		return luau.none();
 	}
 
-	if (
-		!effectsCommute(
-			getEffects(expression),
-			joinEffects(getEffects(indexPrereqs.statements), isLateRead(expression) ? getEffects(index) : NO_EFFECTS),
-		)
-	) {
-		// hack because wrapReturnIfLuaTuple will not wrap this, but now we need to!
-		if (isLuaTupleType(state)(receiverType)) {
+	// source parentheses would truncate multiple returns before either capture or selection
+	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
+	const isTupleCall = luau.isCall(inner) && returnsMultipleValues(state, node.expression, inner !== expression);
+	if (isTupleCall) {
+		expression = inner;
+	}
+
+	// select(index, call()) evaluates the index before the call
+	const indexRunsFirst = isTupleCall || isLateRead(expression);
+	const capture = !effectsCommute(
+		getEffects(expression),
+		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
+	);
+	if (capture) {
+		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
+		if (isTupleCall || isLuaTupleType(state)(receiverType)) {
 			expression = luau.array([expression]);
 		}
 
@@ -68,8 +121,7 @@ export function transformElementAccessExpressionInner(
 	}
 	prereqs.pushList(indexPrereqs.statements);
 
-	// LuaTuple<T> checks
-	if (luau.isCall(expression) && isLuaTupleType(state)(receiverType)) {
+	if (isTupleCall && !capture) {
 		// wrap in select() if it isn't the first value
 		if (!luau.isNumberLiteral(index) || Number(index.value.replace(/_/g, "")) !== 0) {
 			expression = luau.call(luau.globals.select, [offset(index, 1), expression]);
