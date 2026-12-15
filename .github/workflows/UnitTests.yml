@@ -24,7 +24,7 @@ jobs:
           node-version: 24
 
       - name: Install Rokit
-        uses: roblox-ts/setup-rokit@v0.1.2
+        uses: roblox-ts/setup-rokit@v0.1.3
 
       - name: Install NPM Dependencies
         uses: bahmutov/npm-install@v1
