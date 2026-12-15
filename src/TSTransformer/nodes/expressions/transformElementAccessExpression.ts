@@ -19,51 +19,45 @@ import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } fro
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
-function returnsMultipleValues(state: TransformState, receiver: ts.Expression, parenthesized: boolean) {
+function getTupleReturnKind(state: TransformState, receiver: ts.Expression) {
 	const call = skipDownwards(receiver);
 	if (!ts.isCallExpression(call)) {
-		return false;
+		return "stored";
 	}
 
-	// use the callee's return type before any assertions on the indexed expression
+	// assertions on the result do not change the callee's calling convention
+	const checker = state.typeChecker;
 	const isTuple = isLuaTupleType(state);
-	const type = state.typeChecker.getTypeAtLocation(call);
-	if (!isTuple(state.typeChecker.getNonOptionalType(type))) {
-		// a non-null assertion can narrow a nullable tuple without establishing how the call returns it
-		return !parenthesized && type.isUnion() && isTuple(state.typeChecker.getNonNullableType(type));
+	const type = checker.getNonNullableType(checker.getTypeAtLocation(call));
+	if (!isTuple(type)) {
+		return "stored";
 	}
 
-	const signature = state.typeChecker.getResolvedSignature(call);
+	const signature = checker.getResolvedSignature(call);
 	assert(signature);
 	const original = signature.target ?? signature;
-	const result = state.typeChecker.getNonOptionalType(original.getReturnType());
+	const result = checker.getNonOptionalType(original.getReturnType());
 	if (isTuple(result)) {
-		return true;
-	}
-	if (!result.isTypeParameter()) {
-		return false;
+		return "multiple";
 	}
 
-	// specialized callback and iterator signatures adopt the tuple return convention
-	if (!original.typeParameters?.includes(result)) {
-		const declaration = original.declaration;
-		return (
-			!!declaration &&
-			(ts.isTypeAliasDeclaration(declaration.parent) || ts.isCallSignatureDeclaration(declaration))
-		);
+	// a generic identity receives its arguments as stored values
+	if (
+		result.isTypeParameter() &&
+		original.typeParameters?.includes(result) &&
+		original.parameters.length > 0 &&
+		original.parameters.every(param => checker.getTypeOfSymbol(param) === result)
+	) {
+		return "stored";
 	}
 
-	// a mixed signature can return either a stored T or a callback's multiple returns
-	// preserve the original convention unless all inputs agree
-	const inputs = original.parameters.map(parameter => state.typeChecker.getTypeOfSymbol(parameter));
-	if (inputs.length === 0) {
-		return !parenthesized;
-	}
-	if (inputs.every(input => input === result)) {
-		return false;
+	if (!result.isTypeParameter() && !result.isUnion()) {
+		return "stored";
 	}
 
-	return !parenthesized || inputs.every(input => input.getCallSignatures().some(cb => cb.getReturnType() === result));
+	// only a tuple requiring at least two results distinguishes a stored table by arity
+	const second = type.getProperty("1");
+	return second && !(second.flags & ts.SymbolFlags.Optional) ? "pack" : "preserve";
 }
 
 export function transformElementAccessExpressionInner(
@@ -103,8 +97,11 @@ export function transformElementAccessExpressionInner(
 
 	// source parentheses would truncate multiple returns before either capture or selection
 	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
-	const isTupleCall = luau.isCall(inner) && returnsMultipleValues(state, node.expression, inner !== expression);
-	if (isTupleCall) {
+	const kind = luau.isCall(inner) ? getTupleReturnKind(state, node.expression) : "stored";
+	const isTupleCall = kind === "multiple" || (kind === "preserve" && inner === expression);
+	if (kind === "pack") {
+		expression = luau.call(state.TS(node, "packTuple"), [inner]);
+	} else if (isTupleCall) {
 		expression = inner;
 	}
 
@@ -116,7 +113,7 @@ export function transformElementAccessExpressionInner(
 	);
 	if (capture) {
 		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
-		if (isTupleCall || isLuaTupleType(state)(receiverType)) {
+		if (isTupleCall || (kind !== "pack" && isLuaTupleType(state)(receiverType))) {
 			expression = luau.array([expression]);
 		}
 

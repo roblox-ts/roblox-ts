@@ -23,7 +23,7 @@ it("indexes stored generic returns and ordinary arrays without capturing them", 
 	expect(output).toMatchSnapshot();
 });
 
-it("preserves the calling convention for ambiguous generic tuple returns", () => {
+it("normalizes ambiguous generic tuple returns regardless of parentheses", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare function pair(): Pair;
@@ -45,6 +45,18 @@ it("selects tuple returns directly when the index can run first", () => {
 		const second = (pair())[1];
 		const dynamic = (pair())[i++];
 		const bare = pair()[i++];
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it("keeps the existing convention when a single table can itself be a tuple element", () => {
+	const output = createTestProject().compileSource(`
+		declare function read<T>(): T;
+		type One = LuaTuple<[number[]]>;
+		type Optional = LuaTuple<[number[], number?]>;
+		const first = read<One>()[0];
+		const stored = (read<Optional>())[0];
 	`);
 
 	expect(output).toMatchSnapshot();
