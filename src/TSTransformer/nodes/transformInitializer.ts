@@ -5,12 +5,13 @@ import { transformExpression } from "TSTransformer/nodes/expressions/transformEx
 import ts from "typescript";
 
 export function transformInitializer(state: TransformState, id: luau.WritableExpression, initializer: ts.Expression) {
-	const statements = luau.list.make<luau.Statement>();
 	const initializerPrereqs = new Prereqs();
 	const value = transformExpression(state, initializerPrereqs, initializer);
-	luau.list.pushList(statements, initializerPrereqs.statements);
-	luau.list.push(
-		statements,
+	return createInitializer(id, initializerPrereqs, value);
+}
+
+export function createInitializer(id: luau.WritableExpression, initializerPrereqs: Prereqs, value: luau.Expression) {
+	initializerPrereqs.push(
 		luau.create(luau.SyntaxKind.Assignment, {
 			left: id,
 			operator: "=",
@@ -21,6 +22,6 @@ export function transformInitializer(state: TransformState, id: luau.WritableExp
 	return luau.create(luau.SyntaxKind.IfStatement, {
 		condition: luau.binary(id, "==", luau.nil()),
 		elseBody: luau.list.make(),
-		statements,
+		statements: initializerPrereqs.statements,
 	});
 }

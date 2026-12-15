@@ -624,6 +624,181 @@ export = () => {
 		expect(c).to.equal(4);
 	});
 
+	it("should store earlier array elements before evaluating later targets", () => {
+		let n = 1;
+		const obj = { x: 0 };
+		function target() {
+			n++;
+			return obj;
+		}
+
+		[n, target().x] = [n, 7];
+		expect(n).to.equal(2);
+		expect(obj.x).to.equal(7);
+
+		[n, target().x] = [3, n];
+		expect(n).to.equal(4);
+		expect(obj.x).to.equal(2);
+	});
+
+	it("should finish RHS calls before writing captured locals", () => {
+		let a = 0;
+		let b = 10;
+		function take() {
+			return b++;
+		}
+
+		[b, a] = [3, take()];
+		expect(b).to.equal(3);
+		expect(a).to.equal(10);
+
+		[b, b] = [take(), take()];
+		expect(b).to.equal(4);
+	});
+
+	it("should evaluate computed destinations after earlier writes but preserve the original values", () => {
+		let index = 0;
+		const items = [10, 20];
+
+		[index, items[index]] = [1, items[index]];
+		expect(items.join(",")).to.equal("10,10");
+
+		[index, items[index++]] = [0, index];
+		expect(index).to.equal(1);
+		expect(items.join(",")).to.equal("1,10");
+	});
+
+	it("should read member assignment values before later calls and earlier setters", () => {
+		let n = 7;
+		const dest = { first: 0, second: 0 };
+		function change() {
+			n++;
+			return 9;
+		}
+
+		[dest.first, dest.second] = [n, change()];
+		expect(dest.first).to.equal(7);
+		expect(dest.second).to.equal(9);
+
+		const writes = new Array<number>();
+		const observed = setmetatable({} as typeof dest, {
+			__newindex: (_, key, value) => {
+				n++;
+				writes.push(value as number);
+			},
+		});
+
+		[observed.first, observed.second] = [3, n];
+		expect(writes.join(",")).to.equal("3,8");
+	});
+
+	it("should resolve a defaulted property once and store only the selected value", () => {
+		const events = new Array<string>();
+		const dest = setmetatable({} as { x: number }, {
+			__newindex: (_, key, value) => events.push(`store ${value}`),
+		});
+		function target() {
+			events.push("target");
+			return dest;
+		}
+		function fallback() {
+			events.push("fallback");
+			return 5;
+		}
+
+		function supplied(): number | undefined {
+			events.push("source");
+			return undefined;
+		}
+
+		[target().x = fallback()] = [undefined];
+		[target().x = fallback()] = [7];
+		[target().x = fallback()] = [supplied()];
+		expect(events.join(",")).to.equal("target,fallback,store 5,target,store 7,source,target,fallback,store 5");
+	});
+
+	it("should keep default reads and nested writes in order", () => {
+		let a = 1;
+		let b = 2;
+		[a = 4, b = 5] = [b, a];
+		expect(a).to.equal(2);
+		expect(b).to.equal(1);
+
+		[a, b = a] = [6, undefined];
+		expect(b).to.equal(6);
+
+		[[a], b] = [[3], a];
+		expect(a).to.equal(3);
+		expect(b).to.equal(6);
+	});
+
+	it("should evaluate omitted values without shifting later positions", () => {
+		let n = 0;
+		function nextValue() {
+			return ++n;
+		}
+
+		let x: number | undefined;
+		[, x] = [nextValue(), 7];
+		expect(x).to.equal(7);
+		expect(n).to.equal(1);
+
+		[,] = [nextValue()];
+		expect(n).to.equal(2);
+
+		[, x] = [1] as [number, number?];
+		expect(x).to.equal(undefined);
+	});
+
+	it("should let an earlier property store observe a later local before it changes", () => {
+		let value = 1;
+		let observed = 0;
+		const obj = setmetatable({} as { x: number }, {
+			__newindex: () => {
+				observed = value;
+			},
+		});
+
+		[obj.x, value] = [3, 4];
+		expect(observed).to.equal(1);
+		expect(value).to.equal(4);
+	});
+
+	it("should evaluate extra source values before any dependent writes", () => {
+		let n = 0;
+		const items = [0, 0];
+		function last() {
+			n = 1;
+			return 3;
+		}
+
+		[n, items[n]] = [n, 2, last(), 4];
+		expect(n).to.equal(0);
+		expect(items[0]).to.equal(2);
+
+		[n, items[n] = 4] = [1] as [number, number?];
+		expect(items[1]).to.equal(4);
+	});
+
+	it("should preserve tuple positions across dependent destinations", () => {
+		let index = 0;
+		const items = [0, 0];
+		function values() {
+			return $tuple(1, 2, 3);
+		}
+
+		[index, , items[index]] = values();
+		expect(items.join(",")).to.equal("0,3");
+	});
+
+	it("should finish defaults and nested assignments before later destinations", () => {
+		let index = 0;
+		const items = [0, 0];
+		[index = 1, items[index]] = [undefined, 2];
+		[[index], items[index]] = [[0], 3];
+		expect(items.join(",")).to.equal("3,2");
+	});
+
 	it("should support destructure assignment", () => {
 		let x: number;
 		let y: number;
