@@ -34,13 +34,22 @@ export function transformAssignmentPatternElement(
 		value = id;
 	}
 
-	if (nested) {
+	transformAssignmentPatternTarget(state, prereqs, target, valuePrereqs, value);
+}
+
+export function transformAssignmentPatternTarget(
+	state: TransformState,
+	prereqs: Prereqs,
+	target: ts.Expression,
+	valuePrereqs: Prereqs,
+	value: luau.Expression,
+) {
+	if (ts.isArrayLiteralExpression(target) || ts.isObjectLiteralExpression(target)) {
 		assert(luau.isAnyIdentifier(value));
 		prereqs.pushList(valuePrereqs.statements);
 		if (ts.isArrayLiteralExpression(target)) {
 			transformArrayAssignmentPattern(state, prereqs, target, value);
 		} else {
-			assert(ts.isObjectLiteralExpression(target));
 			transformObjectAssignmentPattern(state, prereqs, target, value);
 		}
 	} else {
