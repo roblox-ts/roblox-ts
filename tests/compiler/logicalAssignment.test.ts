@@ -42,3 +42,12 @@ it("keeps stable logical assignment targets inline", () => {
 
 	expect(output).toMatchSnapshot();
 });
+
+it("keeps stable receivers inline throughout a logical assignment chain", () => {
+	const output = createTestProject().compileSource(`
+		const obj = { a: false, b: false, c: false };
+		obj.a ||= obj.b ||= obj.c ||= true;
+	`);
+
+	expect(output).toMatchSnapshot();
+});

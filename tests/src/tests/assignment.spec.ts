@@ -118,4 +118,17 @@ export = () => {
 		expect(calls).to.equal(0);
 		expect(trace).to.equal("bkrrr");
 	});
+
+	it("keeps the outer receiver and key when an inner logical assignment rebinds them", () => {
+		const first: Record<string, boolean> = {};
+		const second: Record<string, boolean> = {};
+		let ref = first;
+		let key = "a";
+		const inner = { value: false };
+
+		ref[key] ||= inner.value ||= ((ref = second), (key = "b"), true);
+		expect(first.a).to.equal(true);
+		expect(inner.value).to.equal(true);
+		expect(second.b).to.equal(undefined);
+	});
 };

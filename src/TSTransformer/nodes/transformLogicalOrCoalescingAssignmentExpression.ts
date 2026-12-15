@@ -6,8 +6,13 @@ import { captureWritableAssignmentTarget, transformWritableExpression } from "TS
 import { createAssignmentExpression } from "TSTransformer/util/assignment";
 import { createTruthinessChecks } from "TSTransformer/util/createTruthinessChecks";
 import { getEffects, getIntrinsicEffects, joinEffects } from "TSTransformer/util/evaluation/effects";
+import { isConstantReference } from "TSTransformer/util/evaluation/facts";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
+
+function canRebind(expression: luau.Expression) {
+	return luau.isIdentifier(expression) && !isConstantReference(expression);
+}
 
 export function transformLogicalOrCoalescingAssignmentExpression(
 	state: TransformState,
@@ -19,7 +24,11 @@ export function transformLogicalOrCoalescingAssignmentExpression(
 	const branch = new Prereqs();
 	const value = transformExpression(state, branch, node.right);
 
-	if (!luau.isAnyIdentifier(writable)) {
+	// complex targets are already saved, so only mutable names need an RHS scan
+	if (
+		!luau.isAnyIdentifier(writable) &&
+		(canRebind(writable.expression) || (luau.isComputedIndexExpression(writable) && canRebind(writable.index)))
+	) {
 		// the initial lookup can invoke __index before any RHS work
 		writable = captureWritableAssignmentTarget(
 			prereqs,

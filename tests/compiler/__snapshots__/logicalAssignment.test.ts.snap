@@ -61,3 +61,26 @@ end
 return nil
 "
 `;
+
+exports[`keeps stable receivers inline throughout a logical assignment chain 1`] = `
+"local obj = {
+	a = false,
+	b = false,
+	c = false,
+}
+if not obj.a then
+	local _value = obj.b
+	if not _value then
+		local _value_1 = obj.c
+		if not _value_1 then
+			_value_1 = true
+			obj.c = _value_1
+		end
+		_value = _value_1
+		obj.b = _value
+	end
+	obj.a = _value
+end
+return nil
+"
+`;
