@@ -1,5 +1,33 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`captures a for initializer key only when the assignment can rebind it 1`] = `
+"local target = {}
+do
+	local _keyCopy = "a"
+	local _value = target[_keyCopy]
+	if _value == nil then
+		_value = true
+		target[_keyCopy] = _value
+	end
+	local first = _value
+	local _index = _keyCopy
+	local _value_1 = target[_index]
+	if _value_1 then
+		_keyCopy = "b"
+		_value_1 = false
+		target[_index] = _value_1
+	end
+	local second = _value_1
+	local _key = _keyCopy
+	while true do
+		local key = _key
+		break
+	end
+end
+return nil
+"
+`;
+
 exports[`captures a logical assignment receiver before a rebinding call 1`] = `
 "local first = { 0 }
 local second = { 2 }
