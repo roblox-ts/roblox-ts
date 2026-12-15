@@ -1,0 +1,37 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`emits compound assignments for computed targets with inline operands 1`] = `
+"values[key() + 1] += values[2]
+values[key() + 1] += 20
+target().n *= add()
+return nil
+"
+`;
+
+exports[`emits compound assignments for expanded reads and writes 1`] = `
+"local _exp = target()
+local _index = key() + 1
+local _readable = _exp[_index]
+values[1] = 5
+_exp[_index] = _readable + (values[1])
+local _exp_1 = target()
+local _index_1 = key() + 1
+_exp_1[_index_1] = bit32.bor(_exp_1[_index_1], values[2])
+local _index_2 = key() + 1
+local _result = values[_index_2] + values[2]
+values[_index_2] = _result
+local result = _result
+return nil
+"
+`;
+
+exports[`emits compound assignments for stable keys and local results 1`] = `
+"local _result = values[key] + add()
+values[key] = _result
+local sum = _result
+local flags = 7
+flags = bit32.band(flags, 3)
+local masked = flags
+return nil
+"
+`;
