@@ -7,6 +7,38 @@ return nil
 "
 `;
 
+exports[`captures instance field writes but keeps static initialization separate 1`] = `
+"local serial = 0
+local count = 0
+local Item
+do
+	Item = setmetatable({}, {
+		__tostring = function()
+			return "Item"
+		end,
+	})
+	Item.__index = Item
+	function Item.new(...)
+		local self = setmetatable({}, Item)
+		return self:constructor(...) or self
+	end
+	function Item:constructor()
+		serial += 1
+		self.id = serial
+	end
+	count += 1
+	Item.initial = count
+end
+local before
+local _binding = serial
+Item.new()
+before = _binding
+Item.new()
+before = count
+return nil
+"
+`;
+
 exports[`captures late member values before later calls 1`] = `
 "local n = 7
 local obj = {

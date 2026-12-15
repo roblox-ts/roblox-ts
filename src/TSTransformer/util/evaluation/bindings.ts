@@ -1,10 +1,20 @@
 import { TransformState } from "TSTransformer";
 import { BindingKey } from "TSTransformer/util/evaluation/facts";
-import { getAncestor } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
-function enclosingFunction(node: ts.Node) {
-	return getAncestor(node.parent, ts.isFunctionLike);
+function getExecutionScope(node: ts.Node) {
+	while (node.parent) {
+		const parent = node.parent;
+		// instance field initializers run inside the generated constructor
+		if (
+			ts.isFunctionLike(parent) ||
+			(ts.isPropertyDeclaration(parent) && parent.initializer === node && !ts.hasStaticModifier(parent))
+		) {
+			return parent;
+		}
+		node = parent;
+	}
+	return node;
 }
 
 export interface BindingUsage {
@@ -28,7 +38,7 @@ function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile): Bind
 					symbol &&
 					declaration &&
 					declaration.getSourceFile() === sourceFile &&
-					enclosingFunction(declaration) !== enclosingFunction(node)
+					getExecutionScope(declaration) !== getExecutionScope(node)
 				) {
 					captured.add(symbol);
 					if (ts.isAssignmentTarget(node)) {

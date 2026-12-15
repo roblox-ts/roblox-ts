@@ -641,6 +641,35 @@ export = () => {
 		expect(obj.x).to.equal(2);
 	});
 
+	it("should read earlier values before instance field initializers run", () => {
+		let serial = 0;
+		class Item {
+			readonly id = ++serial;
+		}
+
+		const items = new Array<Item>();
+		let index = 0;
+		[index, items[index]] = [serial, new Item()];
+		expect(index).to.equal(0);
+		expect(items[0].id).to.equal(1);
+
+		[index] = [serial, new Item()];
+		expect(index).to.equal(1);
+		expect(serial).to.equal(2);
+	});
+
+	it("should finish instance field reads before writing earlier destinations", () => {
+		let value = 1;
+		class Item {
+			readonly id = value;
+		}
+
+		let item: Item;
+		[value, item] = [2, new Item()];
+		expect(item.id).to.equal(1);
+		expect(value).to.equal(2);
+	});
+
 	it("should finish RHS calls before writing captured locals", () => {
 		let a = 0;
 		let b = 10;

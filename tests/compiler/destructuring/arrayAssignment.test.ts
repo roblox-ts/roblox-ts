@@ -11,6 +11,22 @@ it("captures array values before destination prerequisites", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("captures instance field writes but keeps static initialization separate", () => {
+	const output = createTestProject().compileSource(`
+		let serial = 0;
+		let count = 0;
+		class Item {
+			static readonly initial = ++count;
+			readonly id = ++serial;
+		}
+		let before: number;
+		[before] = [serial, new Item()];
+		[before] = [count, new Item()];
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("captures late member values before later calls", () => {
 	const output = createTestProject().compileSource(`
 		let n = 7;
