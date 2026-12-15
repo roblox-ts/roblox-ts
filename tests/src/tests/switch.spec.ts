@@ -201,6 +201,27 @@ export = () => {
 		expect(classify("missing")).to.equal("default:missing");
 	});
 
+	it("should fall through from the last case into default", () => {
+		function classify(value: number) {
+			const events = new Array<string>();
+			switch (value) {
+				case 1:
+					events.push("one");
+					break;
+				case 2:
+					events.push("two");
+				default:
+					events.push("default");
+			}
+
+			return events.join(",");
+		}
+
+		expect(classify(1)).to.equal("one");
+		expect(classify(2)).to.equal("two,default");
+		expect(classify(3)).to.equal("default");
+	});
+
 	it("should preserve the operand when a shared case declaration shadows it", () => {
 		function classify(value: string) {
 			switch (value) {

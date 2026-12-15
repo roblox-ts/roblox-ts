@@ -79,6 +79,42 @@ return nil
 "
 `;
 
+exports[`keeps the fallthrough flag when a case falls into another case 1`] = `
+"local function handle(value)
+	repeat
+		local _fallthrough = false
+		if value == 1 then
+			print("one")
+			_fallthrough = true
+		end
+		if _fallthrough or value == 2 then
+			print("two")
+			break
+		end
+		print("default")
+	until true
+end
+return nil
+"
+`;
+
+exports[`omits the fallthrough flag when a case only falls into default 1`] = `
+"local function handle(value)
+	repeat
+		if value == 1 then
+			print("one")
+			break
+		end
+		if value == 2 then
+			print("two")
+		end
+		print("default")
+	until true
+end
+return nil
+"
+`;
+
 exports[`retains operand captures for case assignments 1`] = `
 "local function handle(value)
 	local _exp = value
