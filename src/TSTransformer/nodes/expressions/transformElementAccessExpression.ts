@@ -53,14 +53,17 @@ function returnsMultipleValues(state: TransformState, receiver: ts.Expression, p
 		);
 	}
 
-	// a direct T input is already stored, even when a callback also returns T
+	// a mixed signature can return either a stored T or a callback's multiple returns
+	// preserve the original convention unless all inputs agree
 	const inputs = original.parameters.map(parameter => state.typeChecker.getTypeOfSymbol(parameter));
-	if (inputs.includes(result)) {
+	if (inputs.length === 0) {
+		return !parenthesized;
+	}
+	if (inputs.every(input => input === result)) {
 		return false;
 	}
 
-	// keep the original calling convention unless a callback can forward multiple returns
-	return !parenthesized || inputs.some(input => input.getCallSignatures().some(cb => cb.getReturnType() === result));
+	return !parenthesized || inputs.every(input => input.getCallSignatures().some(cb => cb.getReturnType() === result));
 }
 
 export function transformElementAccessExpressionInner(

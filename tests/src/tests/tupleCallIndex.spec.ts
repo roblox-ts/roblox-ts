@@ -91,9 +91,6 @@ export = () => {
 		function keep<T>(value: T): T {
 			return value;
 		}
-		function choose<T>(value: T, _other: () => T): T {
-			return value;
-		}
 		function unwrap<T>(obj: { value: T }): T {
 			return obj.value;
 		}
@@ -104,14 +101,33 @@ export = () => {
 		// prettier-ignore
 		expect((keep(pair()))[1]).to.equal(8);
 		expect(keep(pair())[0]).to.equal(7);
-		// prettier-ignore
-		expect((choose(pair(), pair))[1]).to.equal(8);
 
 		const box = { value: pair() };
 		// prettier-ignore
 		expect((unwrap(box))[1]).to.equal(8);
 		// prettier-ignore
 		expect((prop(box, "value"))[1]).to.equal(8);
+	});
+
+	it("should preserve tuple indexing when a generic can return a value or invoke a callback", () => {
+		function pair(): LuaTuple<[number, number]> {
+			return $tuple(7, 8);
+		}
+		function forward<T>(_value: T, callback: () => T): T {
+			return callback();
+		}
+		function fallback<T>(value: T, _callback: () => T): T {
+			return value;
+		}
+		function unwrap<T>(box: { value: T }, _callback: () => T): T {
+			return box.value;
+		}
+
+		expect(forward(pair(), pair)[1]).to.equal(8);
+		// prettier-ignore
+		expect((fallback(pair(), pair))[1]).to.equal(8);
+		// prettier-ignore
+		expect((unwrap({ value: pair() }, pair))[1]).to.equal(8);
 	});
 
 	it("should index stored tuples returned by a generic class or closure", () => {

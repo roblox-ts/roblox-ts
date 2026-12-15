@@ -23,6 +23,20 @@ it("indexes stored generic returns and ordinary arrays without capturing them", 
 	expect(output).toMatchSnapshot();
 });
 
+it("preserves the calling convention for ambiguous generic tuple returns", () => {
+	const output = createTestProject().compileSource(`
+		type Pair = LuaTuple<[number, number]>;
+		declare function pair(): Pair;
+		declare function choose<T>(value: T, callback: () => T): T;
+		declare function read<T>(): T;
+		const forwarded = choose(pair(), pair)[1];
+		const stored = (choose(pair(), pair))[1];
+		const unknown = (read<Pair>())[1];
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("selects tuple returns directly when the index can run first", () => {
 	const output = createTestProject().compileSource(`
 		function pair(): LuaTuple<[number, number]> { return $tuple(7, 8); }
