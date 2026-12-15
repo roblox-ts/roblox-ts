@@ -2,139 +2,60 @@ import luau from "@roblox-ts/luau-ast";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { TransformState } from "TSTransformer/classes/TransformState";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
-import { transformWritableExpression } from "TSTransformer/nodes/transformWritable";
+import { captureWritableAssignmentTarget, transformWritableExpression } from "TSTransformer/nodes/transformWritable";
+import { createAssignmentExpression } from "TSTransformer/util/assignment";
 import { createTruthinessChecks } from "TSTransformer/util/createTruthinessChecks";
+import { getEffects, getIntrinsicEffects, joinEffects } from "TSTransformer/util/evaluation/effects";
+import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
-
-function transformCoalescingAssignmentExpression(
-	state: TransformState,
-	prereqs: Prereqs,
-	left: ts.LeftHandSideExpression,
-	right: ts.Expression,
-) {
-	const writable = transformWritableExpression(state, prereqs, left, true);
-	const valuePrereqs = new Prereqs();
-	const value = transformExpression(state, valuePrereqs, right);
-
-	const ifStatements = luau.list.make<luau.Statement>();
-	luau.list.pushList(ifStatements, valuePrereqs.statements);
-	luau.list.push(
-		ifStatements,
-		luau.create(luau.SyntaxKind.Assignment, {
-			left: writable,
-			operator: "=",
-			right: value,
-		}),
-	);
-
-	prereqs.push(
-		luau.create(luau.SyntaxKind.IfStatement, {
-			condition: luau.binary(writable, "==", luau.nil()),
-			statements: ifStatements,
-			elseBody: luau.list.make(),
-		}),
-	);
-
-	return writable;
-}
-
-function transformLogicalAndAssignmentExpression(
-	state: TransformState,
-	prereqs: Prereqs,
-	left: ts.LeftHandSideExpression,
-	right: ts.Expression,
-) {
-	const writable = transformWritableExpression(state, prereqs, left, true);
-	const valuePrereqs = new Prereqs();
-	const value = transformExpression(state, valuePrereqs, right);
-
-	const conditionId = prereqs.pushToVar(writable, "condition");
-
-	const ifStatements = luau.list.make<luau.Statement>();
-	luau.list.pushList(ifStatements, valuePrereqs.statements);
-	luau.list.push(
-		ifStatements,
-		luau.create(luau.SyntaxKind.Assignment, {
-			left: conditionId,
-			operator: "=",
-			right: value,
-		}),
-	);
-
-	prereqs.push(
-		luau.create(luau.SyntaxKind.IfStatement, {
-			condition: createTruthinessChecks(state, prereqs, writable, left),
-			statements: ifStatements,
-			elseBody: luau.list.make(),
-		}),
-	);
-
-	prereqs.push(
-		luau.create(luau.SyntaxKind.Assignment, {
-			left: writable,
-			operator: "=",
-			right: conditionId,
-		}),
-	);
-
-	return writable;
-}
-
-function transformLogicalOrAssignmentExpression(
-	state: TransformState,
-	prereqs: Prereqs,
-	left: ts.LeftHandSideExpression,
-	right: ts.Expression,
-) {
-	const writable = transformWritableExpression(state, prereqs, left, true);
-	const valuePrereqs = new Prereqs();
-	const value = transformExpression(state, valuePrereqs, right);
-
-	const conditionId = prereqs.pushToVar(writable, "condition");
-
-	const ifStatements = luau.list.make<luau.Statement>();
-	luau.list.pushList(ifStatements, valuePrereqs.statements);
-	luau.list.push(
-		ifStatements,
-		luau.create(luau.SyntaxKind.Assignment, {
-			left: conditionId,
-			operator: "=",
-			right: value,
-		}),
-	);
-
-	prereqs.push(
-		luau.create(luau.SyntaxKind.IfStatement, {
-			condition: luau.unary("not", createTruthinessChecks(state, prereqs, writable, left)),
-			statements: ifStatements,
-			elseBody: luau.list.make(),
-		}),
-	);
-
-	prereqs.push(
-		luau.create(luau.SyntaxKind.Assignment, {
-			left: writable,
-			operator: "=",
-			right: conditionId,
-		}),
-	);
-
-	return writable;
-}
 
 export function transformLogicalOrCoalescingAssignmentExpression(
 	state: TransformState,
 	prereqs: Prereqs,
 	node: ts.AssignmentExpression<ts.Token<ts.LogicalOrCoalescingAssignmentOperator>>,
+	usedAsStatement = false,
 ): luau.WritableExpression {
-	const operator = node.operatorToken.kind;
-	if (operator === ts.SyntaxKind.QuestionQuestionEqualsToken) {
-		return transformCoalescingAssignmentExpression(state, prereqs, node.left, node.right);
-	} else if (operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken) {
-		return transformLogicalAndAssignmentExpression(state, prereqs, node.left, node.right);
-	} else {
-		return transformLogicalOrAssignmentExpression(state, prereqs, node.left, node.right);
+	let writable = transformWritableExpression(state, prereqs, skipDownwards(node.left), true);
+	const branch = new Prereqs();
+	const value = transformExpression(state, branch, node.right);
+
+	if (!luau.isAnyIdentifier(writable)) {
+		// the initial lookup can invoke __index before any RHS work
+		writable = captureWritableAssignmentTarget(
+			prereqs,
+			writable,
+			joinEffects(getIntrinsicEffects(writable), getEffects(branch.statements)),
+			getEffects(value),
+		);
 	}
+
+	// return the selected value without reading a member again after __newindex
+	const result = usedAsStatement ? writable : prereqs.pushToVarIfNonId(writable, "value");
+	const operator = node.operatorToken.kind;
+	let condition: luau.Expression;
+	if (operator === ts.SyntaxKind.QuestionQuestionEqualsToken) {
+		condition = luau.binary(result, "==", luau.nil());
+	} else {
+		condition = createTruthinessChecks(state, prereqs, result, node.left);
+		if (operator === ts.SyntaxKind.BarBarEqualsToken) {
+			condition = luau.unary("not", condition);
+		}
+	}
+
+	createAssignmentExpression(branch, result, "=", value);
+	if (result !== writable) {
+		createAssignmentExpression(branch, writable, "=", result);
+	}
+
+	prereqs.push(
+		luau.create(luau.SyntaxKind.IfStatement, {
+			condition,
+			statements: branch.statements,
+			elseBody: luau.list.make(),
+		}),
+	);
+
+	return result;
 }
 
 export function transformLogicalOrCoalescingAssignmentExpressionStatement(
@@ -142,6 +63,6 @@ export function transformLogicalOrCoalescingAssignmentExpressionStatement(
 	node: ts.AssignmentExpression<ts.Token<ts.LogicalOrCoalescingAssignmentOperator>>,
 ): luau.List<luau.Statement> {
 	const prereqs = new Prereqs();
-	transformLogicalOrCoalescingAssignmentExpression(state, prereqs, node);
+	transformLogicalOrCoalescingAssignmentExpression(state, prereqs, node, true);
 	return prereqs.statements;
 }
