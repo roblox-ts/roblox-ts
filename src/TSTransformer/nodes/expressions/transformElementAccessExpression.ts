@@ -19,10 +19,17 @@ import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } fro
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
-function getTupleReturnKind(state: TransformState, receiver: ts.Expression) {
+enum TupleReturnKind {
+	Stored,
+	Multiple,
+	Pack,
+	Preserve,
+}
+
+function getTupleReturnKind(state: TransformState, receiver: ts.Expression): TupleReturnKind {
 	const call = skipDownwards(receiver);
 	if (!ts.isCallExpression(call)) {
-		return "stored";
+		return TupleReturnKind.Stored;
 	}
 
 	// assertions on the result do not change the callee's calling convention
@@ -30,7 +37,7 @@ function getTupleReturnKind(state: TransformState, receiver: ts.Expression) {
 	const isTuple = isLuaTupleType(state);
 	const type = checker.getNonNullableType(checker.getTypeAtLocation(call));
 	if (!isTuple(type)) {
-		return "stored";
+		return TupleReturnKind.Stored;
 	}
 
 	const signature = checker.getResolvedSignature(call);
@@ -38,7 +45,7 @@ function getTupleReturnKind(state: TransformState, receiver: ts.Expression) {
 	const original = signature.target ?? signature;
 	const result = checker.getNonOptionalType(original.getReturnType());
 	if (isTuple(result)) {
-		return "multiple";
+		return TupleReturnKind.Multiple;
 	}
 
 	// a generic identity receives its arguments as stored values
@@ -48,16 +55,16 @@ function getTupleReturnKind(state: TransformState, receiver: ts.Expression) {
 		original.parameters.length > 0 &&
 		original.parameters.every(param => checker.getTypeOfSymbol(param) === result)
 	) {
-		return "stored";
+		return TupleReturnKind.Stored;
 	}
 
 	if (!result.isTypeParameter() && !result.isUnion()) {
-		return "stored";
+		return TupleReturnKind.Stored;
 	}
 
 	// only a tuple requiring at least two results distinguishes a stored table by arity
 	const second = type.getProperty("1");
-	return second && !(second.flags & ts.SymbolFlags.Optional) ? "pack" : "preserve";
+	return second && !(second.flags & ts.SymbolFlags.Optional) ? TupleReturnKind.Pack : TupleReturnKind.Preserve;
 }
 
 export function transformElementAccessExpressionInner(
@@ -97,9 +104,10 @@ export function transformElementAccessExpressionInner(
 
 	// source parentheses would truncate multiple returns before either capture or selection
 	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
-	const kind = luau.isCall(inner) ? getTupleReturnKind(state, node.expression) : "stored";
-	const isTupleCall = kind === "multiple" || (kind === "preserve" && inner === expression);
-	if (kind === "pack") {
+	const kind = luau.isCall(inner) ? getTupleReturnKind(state, node.expression) : TupleReturnKind.Stored;
+	const isTupleCall =
+		kind === TupleReturnKind.Multiple || (kind === TupleReturnKind.Preserve && inner === expression);
+	if (kind === TupleReturnKind.Pack) {
 		expression = luau.call(state.TS(node, "packTuple"), [inner]);
 	} else if (isTupleCall) {
 		expression = inner;
@@ -113,7 +121,7 @@ export function transformElementAccessExpressionInner(
 	);
 	if (capture) {
 		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
-		if (isTupleCall || (kind !== "pack" && isLuaTupleType(state)(receiverType))) {
+		if (isTupleCall || (kind !== TupleReturnKind.Pack && isLuaTupleType(state)(receiverType))) {
 			expression = luau.array([expression]);
 		}
 
