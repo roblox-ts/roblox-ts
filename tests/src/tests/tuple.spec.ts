@@ -92,6 +92,22 @@ export = () => {
 		expect(index).to.equal(1);
 	});
 
+	it("should capture a single forwarded table as the first tuple element", () => {
+		let index = 0;
+		function single(): LuaTuple<[number[]]> {
+			index = 0;
+			return $tuple([7]);
+		}
+		function forward<T>(fn: () => T): T {
+			return fn();
+		}
+
+		// prettier-ignore
+		const first = (forward(single))[index++];
+		expect(first[0]).to.equal(7);
+		expect(index).to.equal(1);
+	});
+
 	it("should capture forwarded results before incrementing the index", () => {
 		let index = 0;
 		function pair(): LuaTuple<[number, number]> {
