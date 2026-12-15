@@ -92,6 +92,30 @@ export = () => {
 		expect(index).to.equal(1);
 	});
 
+	it("should capture forwarded results before incrementing the index", () => {
+		let index = 0;
+		function pair(): LuaTuple<[number, number]> {
+			index = 1;
+			return $tuple(7, 8);
+		}
+		function forward<T>(fn: () => T): () => T {
+			return () => fn();
+		}
+		class Lazy<T> {
+			constructor(private readonly read: () => T) {}
+
+			get(): T {
+				return this.read();
+			}
+		}
+
+		expect(forward(pair)()[index++]).to.equal(8);
+		expect(index).to.equal(2);
+		index = 0;
+		expect(new Lazy(pair).get()[index++]).to.equal(8);
+		expect(index).to.equal(2);
+	});
+
 	it("should unpack function return tuples", () => {
 		function foo(): [number, number] {
 			return [101, 203];

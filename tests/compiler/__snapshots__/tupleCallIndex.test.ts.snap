@@ -18,10 +18,18 @@ return nil
 "
 `;
 
-exports[`preserves the calling convention for ambiguous generic tuple returns 1`] = `
-"local forwarded = (select(2, choose({ pair() }, pair)))
-local stored = (choose({ pair() }, pair))[2]
-local unknown = (read())[2]
+exports[`keeps the existing convention when a single table can itself be a tuple element 1`] = `
+"local first = (read())
+local stored = (read())[1]
+return nil
+"
+`;
+
+exports[`normalizes ambiguous generic tuple returns regardless of parentheses 1`] = `
+"local TS = _G[script]
+local forwarded = TS.packTuple(choose({ pair() }, pair))[2]
+local stored = TS.packTuple(choose({ pair() }, pair))[2]
+local unknown = TS.packTuple(read())[2]
 return nil
 "
 `;

@@ -166,4 +166,58 @@ export = () => {
 		// prettier-ignore
 		expect((invoke(() => pair))[1]).to.equal(8);
 	});
+
+	it("distinguishes stored and forwarded tuples with identical callback types", () => {
+		type Pair = LuaTuple<[number, number]>;
+		type Reader<T> = () => T;
+		interface Callable<T> {
+			(): T;
+		}
+		function pair(): Pair {
+			return $tuple(7, 8);
+		}
+		function capture<T>(value: T): Reader<T> {
+			return () => value;
+		}
+		function store<T>(value: T): Callable<T> {
+			return () => value;
+		}
+		function forward<T>(fn: () => T): () => T {
+			return () => fn();
+		}
+
+		const stored = capture(pair());
+		const forwarded = forward(pair);
+		expect(stored()[1]).to.equal(8);
+		expect(forwarded()[1]).to.equal(8);
+		// prettier-ignore
+		expect((capture(pair())())[1]).to.equal(8);
+		// prettier-ignore
+		expect((store(pair())())[1]).to.equal(8);
+		expect(forward(pair)()[1]).to.equal(8);
+	});
+
+	it("preserves forwarded returns of generic methods", () => {
+		class Lazy<T> {
+			constructor(private readonly read: () => T) {}
+
+			get(): T {
+				return this.read();
+			}
+		}
+
+		const lazy = new Lazy(() => $tuple(7, 8));
+		expect(lazy.get()[1]).to.equal(8);
+	});
+
+	it("distinguishes a stored pair from a table followed by a nil result", () => {
+		function forward<T>(fn: () => T) {
+			return fn();
+		}
+		function pair(): LuaTuple<[number[], undefined]> {
+			return $tuple([7], undefined);
+		}
+
+		expect(forward(pair)[0][0]).to.equal(7);
+	});
 };
