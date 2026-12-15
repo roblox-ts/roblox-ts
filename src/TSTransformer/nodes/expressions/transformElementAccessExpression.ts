@@ -19,7 +19,8 @@ import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } fro
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
-function returnsMultipleValues(state: TransformState, receiver: ts.Expression, parenthesized: boolean) {
+// undefined means the signature alone cannot distinguish multiple returns from a stored table
+function returnsMultipleValues(state: TransformState, receiver: ts.Expression): boolean | undefined {
 	const call = skipDownwards(receiver);
 	if (!ts.isCallExpression(call)) {
 		return false;
@@ -30,7 +31,7 @@ function returnsMultipleValues(state: TransformState, receiver: ts.Expression, p
 	const type = state.typeChecker.getTypeAtLocation(call);
 	if (!isTuple(state.typeChecker.getNonOptionalType(type))) {
 		// a non-null assertion can narrow a nullable tuple without establishing how the call returns it
-		return !parenthesized && type.isUnion() && isTuple(state.typeChecker.getNonNullableType(type));
+		return type.isUnion() && isTuple(state.typeChecker.getNonNullableType(type)) ? undefined : false;
 	}
 
 	const signature = state.typeChecker.getResolvedSignature(call);
@@ -57,13 +58,16 @@ function returnsMultipleValues(state: TransformState, receiver: ts.Expression, p
 	// preserve the original convention unless all inputs agree
 	const inputs = original.parameters.map(parameter => state.typeChecker.getTypeOfSymbol(parameter));
 	if (inputs.length === 0) {
-		return !parenthesized;
+		return undefined;
 	}
 	if (inputs.every(input => input === result)) {
 		return false;
 	}
 
-	return !parenthesized || inputs.every(input => input.getCallSignatures().some(cb => cb.getReturnType() === result));
+	if (inputs.every(input => input.getCallSignatures().some(cb => cb.getReturnType() === result))) {
+		return true;
+	}
+	return undefined;
 }
 
 export function transformElementAccessExpressionInner(
@@ -103,7 +107,8 @@ export function transformElementAccessExpressionInner(
 
 	// source parentheses would truncate multiple returns before either capture or selection
 	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
-	const isTupleCall = luau.isCall(inner) && returnsMultipleValues(state, node.expression, inner !== expression);
+	const multiple = luau.isCall(inner) && returnsMultipleValues(state, node.expression);
+	const isTupleCall = multiple ?? inner === expression;
 	if (isTupleCall) {
 		expression = inner;
 	}
@@ -115,8 +120,8 @@ export function transformElementAccessExpressionInner(
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
-		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
-		if (isTupleCall || isLuaTupleType(state)(receiverType)) {
+		// preserve the original capture for ambiguous calls, including a parenthesized first return
+		if (isTupleCall || (multiple === undefined && isLuaTupleType(state)(receiverType))) {
 			expression = luau.array([expression]);
 		}
 

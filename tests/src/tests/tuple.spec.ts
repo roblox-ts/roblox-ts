@@ -21,6 +21,77 @@ export = () => {
 		expect(values()[0x0_1]).to.equal(456);
 	});
 
+	it("should index the original stored LuaTuple when the key reassigns it", () => {
+		function pair(value: number): LuaTuple<[number, number]> {
+			return $tuple(7, value);
+		}
+
+		let tuple = pair(8);
+		function key() {
+			tuple = pair(9);
+			return 1;
+		}
+
+		const value = tuple[key()];
+		expect(value).to.equal(8);
+		expect(tuple[1]).to.equal(9);
+	});
+
+	it("should capture LuaTuple returns before index prerequisites", () => {
+		function pair(value: number): LuaTuple<[number, number]> {
+			return $tuple(7, value);
+		}
+
+		let index = 1;
+		const value = pair(index)[index++];
+		expect(value).to.equal(1);
+		expect(index).to.equal(2);
+	});
+
+	it("should capture a generic call returning a stored LuaTuple as one table", () => {
+		let index = 0;
+		function pair(): LuaTuple<[number, number]> {
+			return $tuple(7, 8);
+		}
+		function keep<T>(value: T) {
+			index = 1;
+			return value;
+		}
+
+		const second = keep(pair())[index++];
+		expect(second).to.equal(8);
+		expect(index).to.equal(2);
+	});
+
+	it("should preserve the first return when capturing a narrowed nullable tuple call", () => {
+		let index = 0;
+		function maybe(): LuaTuple<[number, number]> | undefined {
+			index = 0;
+			return $tuple(7, 8);
+		}
+
+		// prettier-ignore
+		const first = (maybe()!)[index++];
+		expect(first).to.equal(7);
+		expect(index).to.equal(1);
+	});
+
+	it("should preserve the first return when capturing a generic call that forwards a callback", () => {
+		let index = 0;
+		function pair(): LuaTuple<[number, number]> {
+			return $tuple(7, 8);
+		}
+		function forward<T>(_fallback: T, callback: () => T): T {
+			index = 0;
+			return callback();
+		}
+
+		// prettier-ignore
+		const first = (forward(pair(), pair))[index++];
+		expect(first).to.equal(7);
+		expect(index).to.equal(1);
+	});
+
 	it("should unpack function return tuples", () => {
 		function foo(): [number, number] {
 			return [101, 203];
