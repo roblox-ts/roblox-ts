@@ -138,6 +138,60 @@ return nil
 "
 `;
 
+exports[`macro emit late argument reads 1`] = `
+"local x = 7
+local function change()
+	x += 1
+	return x
+end
+local _exp = x
+local a = math.max(_exp, change())
+local _exp_1 = x
+local b = bit32.bxor(1, _exp_1, change())
+local c = math.max(x + 1, change())
+local d = { x, change() }
+local max = math.max
+local _exp_2 = change()
+local _exp_3 = x
+local e = max(_exp_2, _exp_3, change())
+return nil
+"
+`;
+
+exports[`macro emit late macro reads 1`] = `
+"local xs = { 1 }
+local text = "abc"
+local function change()
+	xs = {}
+	text = "xyz"
+	return 1
+end
+local _exp = xs
+table.insert(_exp, change() + 1, 7)
+local _exp_1 = xs
+table.insert(_exp_1, change())
+local _exp_2 = text
+local tail = string.sub(_exp_2, change())
+local saved = xs
+table.insert(saved, change())
+return nil
+"
+`;
+
+exports[`macro emit late method receiver 1`] = `
+"local function change()
+	box = other
+	return 2
+end
+local saved = box
+local _self = box
+_self:get(change())
+saved:get(change())
+box:get(math.abs(2))
+return nil
+"
+`;
+
 exports[`macro emit map callback reuse 1`] = `
 "-- ▼ ReadonlyArray.map ▼
 local _newValue = table.create(#array)
@@ -246,6 +300,36 @@ if _result ~= nil then
 	-- ▲ ReadonlySet.size ▲
 	_result:SetAttribute("size", _size)
 end
+return nil
+"
+`;
+
+exports[`macro emit optional computed callee 1`] = `
+"local obj = {
+	f = function()
+		return 1
+	end,
+}
+local function key()
+	obj = {
+		f = function()
+			return 2
+		end,
+	}
+	return "f"
+end
+local saved = obj
+local _exp = obj
+local _a = _exp[key()]
+if _a ~= nil then
+	_a = _a()
+end
+local a = _a
+local _b = saved[key()]
+if _b ~= nil then
+	_b = _b()
+end
+local b = _b
 return nil
 "
 `;

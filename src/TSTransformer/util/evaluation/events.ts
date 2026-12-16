@@ -83,9 +83,6 @@ export function getEvaluationEvents(
 				visitExpression(node.expression);
 				visitExpression(node.index);
 			}
-		} else if (luau.isCallExpression(node) || luau.isMethodCallExpression(node)) {
-			visitExpression(node.expression);
-			luau.list.forEach(node.args, visitExpression);
 		} else if (luau.isVariableDeclaration(node)) {
 			assert(!luau.list.isList(node.left));
 			assert(!luau.list.isList(node.right));
@@ -93,29 +90,38 @@ export function getEvaluationEvents(
 			if (node.right) {
 				visitExpression(node.right);
 			}
-		} else if (luau.isAssignment(node)) {
-			assert(!luau.list.isList(node.left));
-			assert(!luau.list.isList(node.right));
-			const target = node.left;
+		} else if (luau.isCall(node) || luau.isAssignment(node)) {
+			// NAMECALL, FASTCALL and stores can read local registers after the other operands
 			const delayed = new Array<luau.Expression>();
-			assert(getReference(target) === undefined, "A macro must not assign to an operand reference");
-			if (!luau.isAnyIdentifier(target)) {
-				assert(luau.isComputedIndexExpression(target));
-				if (isLateReference(target.expression)) {
-					delayed.push(target.expression);
+			const visitOperand = (operand: luau.Expression) => {
+				if (isLateReference(operand)) {
+					delayed.push(operand);
 				} else {
-					visitExpression(target.expression);
+					visitExpression(operand);
 				}
-				if (isLateReference(target.index)) {
-					delayed.push(target.index);
+			};
+			if (luau.isAssignment(node)) {
+				assert(!luau.list.isList(node.left));
+				assert(!luau.list.isList(node.right));
+				const target = node.left;
+				assert(getReference(target) === undefined, "A macro must not assign to an operand reference");
+				if (!luau.isAnyIdentifier(target)) {
+					assert(luau.isComputedIndexExpression(target));
+					visitOperand(target.expression);
+					visitOperand(target.index);
+				}
+				if (node.operator !== "=") {
+					visitExpression(target);
+				}
+				visitExpression(node.right);
+			} else {
+				if (luau.isMethodCallExpression(node)) {
+					visitOperand(node.expression);
 				} else {
-					visitExpression(target.index);
+					visitExpression(node.expression);
 				}
+				luau.list.forEach(node.args, visitOperand);
 			}
-			if (node.operator !== "=") {
-				visitExpression(target);
-			}
-			visitExpression(node.right);
 			delayed.forEach(visitExpression);
 		} else if (luau.isIfExpression(node)) {
 			visitExpression(node.condition);

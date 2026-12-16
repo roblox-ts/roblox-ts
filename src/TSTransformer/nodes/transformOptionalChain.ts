@@ -5,15 +5,15 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import {
 	transformCallExpressionInner,
+	transformElementCallAccess,
 	transformElementCallExpressionInner,
 	transformPropertyCallExpressionInner,
 } from "TSTransformer/nodes/expressions/transformCallExpression";
 import { transformElementAccessExpressionInner } from "TSTransformer/nodes/expressions/transformElementAccessExpression";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { transformPropertyAccessExpressionInner } from "TSTransformer/nodes/expressions/transformPropertyAccessExpression";
-import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import { canDiscard, getEffects } from "TSTransformer/util/evaluation/effects";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
@@ -143,15 +143,10 @@ function transformOptionalChainInner(
 				if (ts.isPropertyAccessExpression(callee)) {
 					baseExpression = luau.property(convertToIndexableExpression(baseExpression), callee.name.text);
 				} else {
-					const expType = state.getType(callee.expression);
-
+					const { base, key } = transformElementCallAccess(state, receiverPrereqs, callee, baseExpression);
 					baseExpression = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-						expression: convertToIndexableExpression(baseExpression),
-						index: addOneIfArrayType(
-							state,
-							expType,
-							transformExpression(state, receiverPrereqs, callee.argumentExpression),
-						),
+						expression: convertToIndexableExpression(base),
+						index: key,
 					});
 				}
 			}
@@ -168,7 +163,7 @@ function transformOptionalChainInner(
 			if (macro) {
 				DiagnosticService.addDiagnostic(errors.noOptionalMacroCall(node));
 			} else {
-				const args = ensureTransformOrder(state, branchPrereqs, node.arguments);
+				const { args } = transformArguments(state, branchPrereqs, node.arguments);
 				if (isMethodCall) {
 					if (isSuperCall) {
 						args.unshift(luau.globals.self);

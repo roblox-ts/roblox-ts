@@ -2,7 +2,7 @@ import luau from "@roblox-ts/luau-ast";
 import { assert } from "Shared/util/assert";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { TransformState } from "TSTransformer/classes/TransformState";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import { getKindName } from "TSTransformer/util/getKindName";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
@@ -81,5 +81,5 @@ export function createBitwiseFromOperator(
 		flattenedExpressions.push(node.left, node.right);
 	}
 
-	return createBitwiseCall(operatorKind, ensureTransformOrder(state, prereqs, flattenedExpressions));
+	return createBitwiseCall(operatorKind, transformArguments(state, prereqs, flattenedExpressions).args);
 }

@@ -253,6 +253,91 @@ export = () => {
 		expect(value).to.equal(0);
 	});
 
+	it("should read a method receiver before an argument rebinds it", () => {
+		class Box {
+			constructor(readonly n: number) {}
+			get(x: number) {
+				return this.n + x;
+			}
+		}
+		let box = new Box(1);
+		function change() {
+			box = new Box(20);
+			return 2;
+		}
+
+		expect(identity(box).get(change())).to.equal(3);
+		expect(box.n).to.equal(20);
+	});
+
+	it("should resolve an optional callback on the original object", () => {
+		let obj = { f: () => 1 };
+		function key() {
+			obj = { f: () => 2 };
+			return "f" as const;
+		}
+
+		expect(obj[key()]?.()).to.equal(1);
+		expect(obj.f()).to.equal(2);
+	});
+
+	it("should skip computed key prerequisites when the receiver is absent", () => {
+		let calls = 0;
+		function read(obj?: { f: () => number }) {
+			return obj?.[(calls++, "f" as const)]?.();
+		}
+
+		expect(read()).to.equal(undefined);
+		expect(calls).to.equal(0);
+		expect(read({ f: () => 1 })).to.equal(1);
+		expect(calls).to.equal(1);
+	});
+
+	it("should read numeric operands before an inline mutation", () => {
+		let x = 7;
+		function change() {
+			x = 8;
+			return 2;
+		}
+
+		expect(math.max(x, change())).to.equal(7);
+		x = 7;
+		expect(x & change() & 26).to.equal(2);
+		x = 7;
+		expect(table.create(x, change()).size()).to.equal(7);
+		expect(x).to.equal(8);
+	});
+
+	it("should preserve earlier writes when capturing a middle argument", () => {
+		let x = 7;
+		function change() {
+			x++;
+			return 2;
+		}
+
+		const max = math.max;
+		expect(max(change(), x, change())).to.equal(8);
+		expect(x).to.equal(9);
+	});
+
+	it("should read macro receivers before an inline mutation", () => {
+		const original = [1];
+		let xs = original;
+		let text = "abc";
+		function change() {
+			xs = [];
+			text = "xyz";
+			return 1;
+		}
+
+		xs.insert(change(), 7);
+		expect(original.join(",")).to.equal("1,7");
+		expect(xs.size()).to.equal(0);
+		text = "abc";
+		expect(text.sub(change())).to.equal("abc");
+		expect(text).to.equal("xyz");
+	});
+
 	it("should evaluate call arguments before a later argument's assignment prereq", () => {
 		const seen = new Array<number>();
 		function observe(a: number, b: number) {

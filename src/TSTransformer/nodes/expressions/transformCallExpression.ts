@@ -7,7 +7,7 @@ import { transformMacroCall } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { ensureTransformOrder, transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import { isStableBuiltinMember, tryMarkBuiltinMember } from "TSTransformer/util/evaluation/builtins";
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { isMethod, isMethodFromType } from "TSTransformer/util/isMethod";
@@ -76,7 +76,7 @@ export function transformCallExpressionInner(
 	}
 
 	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
+	const { args } = transformArguments(state, argsPrereqs, node.arguments);
 	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 
 	if (!effectsCommute(getEffects(expression), getEffects(argsPrereqs.statements))) {
@@ -100,10 +100,14 @@ function createOrderedPropertyCall(
 	source: ts.PropertyAccessExpression | ts.ElementAccessExpression,
 	base: luau.Expression,
 	key: string | luau.Expression,
-	args: Array<luau.Expression>,
-	prereqStatements: luau.List<luau.Statement>,
-	method: boolean,
+	expType: ts.Type,
+	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
+	const argsPrereqs = new Prereqs();
+	const { args, effects } = transformArguments(state, argsPrereqs, nodeArguments);
+	fixVoidArgumentsForRobloxFunctions(state, expType, args, nodeArguments);
+
+	const method = isMethod(state, source);
 	const property = () => {
 		const expression =
 			typeof key === "string"
@@ -115,7 +119,7 @@ function createOrderedPropertyCall(
 		tryMarkBuiltinMember(state, source, expression);
 		return expression;
 	};
-	const prereqEffects = getEffects(prereqStatements);
+	const prereqEffects = getEffects(argsPrereqs.statements);
 	const name = typeof key === "string" ? key : luau.isStringLiteral(key) ? key.value : undefined;
 	const stableMethod = method && isStableBuiltinMember(state, source);
 	let callee: luau.IndexableExpression = property();
@@ -127,11 +131,11 @@ function createOrderedPropertyCall(
 		luau.isValidIdentifier(name) &&
 		(stableMethod || (!captureCallee && typeof key === "string"))
 	) {
-		// a stable method lookup can stay inline even when its receiver needs a snapshot
-		if (stableMethod && !effectsCommute(getEffects(base), prereqEffects)) {
+		// NAMECALL can read the receiver register after the inline arguments
+		if (!effectsCommute(getEffects(base), isLateRead(base) ? effects : prereqEffects)) {
 			base = prereqs.pushToVar(base, "self");
 		}
-		prereqs.pushList(prereqStatements);
+		prereqs.pushList(argsPrereqs.statements);
 		return luau.create(luau.SyntaxKind.MethodCallExpression, {
 			expression: convertToIndexableExpression(base),
 			name,
@@ -149,7 +153,7 @@ function createOrderedPropertyCall(
 	if (captureCallee) {
 		callee = prereqs.pushToVar(callee, "fn");
 	}
-	prereqs.pushList(prereqStatements);
+	prereqs.pushList(argsPrereqs.statements);
 	return luau.call(callee, method ? [base, ...args] : args);
 }
 
@@ -180,21 +184,44 @@ export function transformPropertyCallExpressionInner(
 		}
 	}
 
-	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
-
 	const exp = createOrderedPropertyCall(
 		state,
 		prereqs,
 		expression,
 		baseExpression,
 		expression.name.text,
-		args,
-		argsPrereqs.statements,
-		isMethod(state, expression),
+		expType,
+		node.arguments,
 	);
 	return wrapReturnIfLuaTuple(state, node, exp);
+}
+
+export function transformElementCallAccess(
+	state: TransformState,
+	prereqs: Prereqs,
+	expression: ts.ElementAccessExpression,
+	baseExpression: luau.Expression,
+) {
+	const keyPrereqs = new Prereqs();
+	const argumentExp = transformExpression(state, keyPrereqs, expression.argumentExpression);
+	if (
+		!effectsCommute(
+			getEffects(baseExpression),
+			joinEffects(
+				getEffects(keyPrereqs.statements),
+				isLateRead(baseExpression) ? getEffects(argumentExp) : NO_EFFECTS,
+			),
+		)
+	) {
+		baseExpression = prereqs.pushToVar(baseExpression, "exp");
+	}
+	prereqs.pushList(keyPrereqs.statements);
+	const key = addOneIfArrayType(
+		state,
+		state.typeChecker.getNonOptionalType(state.getType(expression.expression)),
+		argumentExp,
+	);
+	return { base: baseExpression, key };
 }
 
 export function transformElementCallExpressionInner(
@@ -229,38 +256,8 @@ export function transformElementCallExpressionInner(
 		}
 	}
 
-	const keyPrereqs = new Prereqs();
-	const argumentExp = transformExpression(state, keyPrereqs, expression.argumentExpression);
-	if (
-		!effectsCommute(
-			getEffects(baseExpression),
-			joinEffects(
-				getEffects(keyPrereqs.statements),
-				isLateRead(baseExpression) ? getEffects(argumentExp) : NO_EFFECTS,
-			),
-		)
-	) {
-		baseExpression = prereqs.pushToVar(baseExpression, "exp");
-	}
-	prereqs.pushList(keyPrereqs.statements);
-	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
-	const key = addOneIfArrayType(
-		state,
-		state.typeChecker.getNonOptionalType(state.getType(expression.expression)),
-		argumentExp,
-	);
-	const exp = createOrderedPropertyCall(
-		state,
-		prereqs,
-		expression,
-		baseExpression,
-		key,
-		args,
-		argsPrereqs.statements,
-		isMethod(state, expression),
-	);
+	const { base, key } = transformElementCallAccess(state, prereqs, expression, baseExpression);
+	const exp = createOrderedPropertyCall(state, prereqs, expression, base, key, expType, node.arguments);
 	return wrapReturnIfLuaTuple(state, node, exp);
 }
 
