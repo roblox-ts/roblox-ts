@@ -29,8 +29,10 @@ type ChainItem =
 
 function flattenOptionalChain(expression: ts.Expression) {
 	const chain = new Array<ChainItem>();
-	while (ts.isAccessExpression(expression) || ts.isCallExpression(expression)) {
-		if (ts.isCallExpression(expression)) {
+	while (ts.isAccessExpression(expression) || ts.isCallExpression(expression) || ts.isNonNullChain(expression)) {
+		if (ts.isNonNullChain(expression)) {
+			expression = expression.expression;
+		} else if (ts.isCallExpression(expression)) {
 			const callee = skipDownwards(expression.expression);
 			// keep a member call together so it retains its receiver
 			if (ts.isAccessExpression(callee)) {

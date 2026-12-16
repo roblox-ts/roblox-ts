@@ -20,6 +20,24 @@ export = () => {
 		expect(args).to.equal(1);
 	});
 
+	it("should guard an asserted chain until explicit parentheses end it", () => {
+		let i = 0;
+		function read(callback?: () => number[]) {
+			return callback?.()![i++];
+		}
+
+		expect(read()).to.equal(undefined);
+		expect(i).to.equal(0);
+		expect(read(() => [7])).to.equal(7);
+		expect(i).to.equal(1);
+
+		function outside(callback?: () => number[]) {
+			return (callback?.())![i++];
+		}
+		expect(() => outside()).to.throw();
+		expect(i).to.equal(2);
+	});
+
 	describe("should support optional function calls", () => {
 		const foo = (() => "bar") as (() => void) | undefined;
 		expect(foo?.()).to.equal("bar");

@@ -95,7 +95,10 @@ export function transformElementAccessExpressionInner(
 
 	// Luau parentheses truncate multiple returns before select or capture
 	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
+	// an asserted optional call has historically supplied a single value to the index
+	const assertedChain = ts.isNonNullChain(node.expression);
 	const tupleCall =
+		!assertedChain &&
 		luau.isCall(inner) &&
 		(inner === expression ? isLuaTupleType(state)(receiverType) : returnsTupleValues(state, node.expression));
 	if (tupleCall) {
@@ -113,7 +116,8 @@ export function transformElementAccessExpressionInner(
 		const receiver = skipDownwards(node.expression);
 		if (
 			tupleCall ||
-			(ts.isCallExpression(receiver) &&
+			(!assertedChain &&
+				ts.isCallExpression(receiver) &&
 				isLuaTupleType(state)(receiverType) &&
 				!returnsStoredValue(state, receiver))
 		) {
