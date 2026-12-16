@@ -41,6 +41,64 @@ export = () => {
 		expect(values.size()).to.equal(0);
 	});
 
+	it("should read the current for-of receiver before each key callback", () => {
+		const first = [0];
+		const second = [0];
+		let dest = first;
+		function slot() {
+			dest = second;
+			return 0;
+		}
+
+		for (dest[slot()] of [1, 2]) {
+		}
+		expect(first[0]).to.equal(1);
+		expect(second[0]).to.equal(2);
+	});
+
+	it("should evaluate for-of targets only for yielded values", () => {
+		const writes = [0, 0];
+		const events = new Array<string>();
+		function target() {
+			events.push("target");
+			return writes;
+		}
+		function* values() {
+			events.push("start");
+			yield 5;
+			yield 6;
+		}
+
+		let index = 0;
+		for (target()[index++] of new Array<number>()) {
+		}
+		for (target()[index++] of values()) {
+		}
+		expect(events.join(",")).to.equal("start,target,target");
+		expect(index).to.equal(2);
+		expect(writes.join(",")).to.equal("5,6");
+	});
+
+	it("should initialize the tuple iterator once before evaluating assignment targets", () => {
+		let calls = 0;
+		const iterator = (() => {
+			if (++calls <= 2) {
+				return $tuple(calls, calls * 10);
+			}
+			return $tuple();
+		}) as IterableFunction<LuaTuple<[number, number]>>;
+		const iterators = [iterator];
+		const rows = new Array<readonly [number, number]>();
+		let index = 0;
+
+		for (rows[index++] of iterators.pop()!) {
+		}
+		expect(iterators.size()).to.equal(0);
+		expect(index).to.equal(2);
+		expect(rows[0][1]).to.equal(10);
+		expect(rows[1][1]).to.equal(20);
+	});
+
 	it("should assign inline iterator targets without defaults", () => {
 		let calls = 0;
 		const iterator = (() => {
