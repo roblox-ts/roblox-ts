@@ -6,6 +6,7 @@ import { MacroList, PropertyCallMacro } from "TSTransformer/macros/types";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { offset } from "TSTransformer/util/offset";
+import { reducerReturnsTupleValues } from "TSTransformer/util/tupleReturns";
 import {
 	isDefinitelyType,
 	isNumberType,
@@ -13,6 +14,7 @@ import {
 	isStringType,
 	isUndefinedType,
 } from "TSTransformer/util/types";
+import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 function makeMathMethod(operator: luau.BinaryOperator): PropertyCallMacro {
@@ -464,6 +466,21 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const callbackId = convertToIndexableExpression(args[0]);
 
 		const iteratorId = luau.tempId("i");
+		let callbackResult: luau.Expression = luau.call(callbackId, [
+			resultId,
+			luau.create(luau.SyntaxKind.ComputedIndexExpression, {
+				expression: convertToIndexableExpression(expression),
+				index: iteratorId,
+			}),
+			offset(iteratorId, -1),
+			expression,
+		]);
+
+		const returnsTuple = reducerReturnsTupleValues(state, node.arguments[0]);
+		if (returnsTuple) {
+			callbackResult = luau.array([callbackResult]);
+		}
+
 		prereqs.push(
 			luau.create(luau.SyntaxKind.NumericForStatement, {
 				id: iteratorId,
@@ -474,21 +491,14 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 					luau.create(luau.SyntaxKind.Assignment, {
 						left: resultId,
 						operator: "=",
-						right: luau.call(callbackId, [
-							resultId,
-							luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-								expression: convertToIndexableExpression(expression),
-								index: iteratorId,
-							}),
-							offset(iteratorId, -1),
-							expression,
-						]),
+						right: callbackResult,
 					}),
 				),
 			}),
 		);
 
-		return resultId;
+		// preserve the existing final capture when the callback convention is uncertain
+		return returnsTuple ? resultId : wrapReturnIfLuaTuple(state, node, resultId);
 	},
 
 	find: (state, prereqs, node, expression, args) => {

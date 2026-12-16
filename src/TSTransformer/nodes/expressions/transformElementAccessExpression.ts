@@ -4,7 +4,6 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
-import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
 import { STORED_VALUE_MACROS } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
@@ -16,6 +15,7 @@ import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from 
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
 import { offset } from "TSTransformer/util/offset";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
+import { returnsTupleValues } from "TSTransformer/util/tupleReturns";
 import {
 	getFirstDefinedSymbol,
 	isDefinitelyType,
@@ -25,32 +25,6 @@ import {
 } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
-
-// a LuaTuple signature alone can hide a generic call returning a stored table
-function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
-	const call = skipDownwards(receiver);
-	if (!ts.isCallExpression(call) || !isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(call))) {
-		return false;
-	}
-
-	const declaration = state.typeChecker.getSymbolAtLocation(skipDownwards(call.expression))?.valueDeclaration;
-	const fn =
-		declaration && ts.isVariableDeclaration(declaration) && ts.isVarConst(declaration)
-			? declaration.initializer
-			: declaration;
-	if (!fn || !(ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || !fn.body) {
-		return false;
-	}
-
-	function returnsTuple(expression: ts.Expression) {
-		const value = skipDownwards(expression);
-		return ts.isCallExpression(value) && isTupleMacro(state, value);
-	}
-
-	return ts.isBlock(fn.body)
-		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
-		: returnsTuple(fn.body);
-}
 
 function returnsStoredValue(state: TransformState, call: ts.CallExpression) {
 	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));

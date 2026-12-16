@@ -1,11 +1,12 @@
 import luau from "@roblox-ts/luau-ast";
-import { SYMBOL_NAMES, TransformState } from "TSTransformer";
+import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { isReturnBlockedByTryStatement } from "TSTransformer/util/isBlockedByTryStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
-import { getFirstDefinedSymbol, isLuaTupleType } from "TSTransformer/util/types";
+import { isTupleMacro } from "TSTransformer/util/tupleReturns";
+import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
 
 function isTupleReturningCall(state: TransformState, tsExpression: ts.Expression, luaExpression: luau.Expression) {
@@ -14,14 +15,6 @@ function isTupleReturningCall(state: TransformState, tsExpression: ts.Expression
 		luau.isCall(luaExpression) &&
 		isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(skipDownwards(tsExpression)))
 	);
-}
-
-export function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
-	const symbol = getFirstDefinedSymbol(state, state.getType(expression.expression));
-	if (symbol && symbol === state.services.macroManager.getSymbolOrThrow(SYMBOL_NAMES.$tuple)) {
-		return true;
-	}
-	return false;
 }
 
 export function transformReturnStatementInner(
