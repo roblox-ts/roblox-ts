@@ -5,7 +5,6 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import {
-	isArrayType,
 	isDefinitelyType,
 	isGeneratorType,
 	isIterableFunctionLuaTupleType,
@@ -24,42 +23,36 @@ type AddIterableToArrayBuilder = (
 	expression: luau.Expression,
 	arrayId: luau.AnyIdentifier,
 	lengthId: luau.AnyIdentifier,
-	amtElementsSinceUpdate: number,
-	shouldUpdateLengthId: boolean,
 ) => luau.List<luau.Statement>;
 
-const addArray: AddIterableToArrayBuilder = (
-	prereqs,
-	expression,
-	arrayId,
-	lengthId,
-	amtElementsSinceUpdate,
-	shouldUpdateLengthId,
-) => {
-	const result = luau.list.make<luau.Statement>();
-
+export function addArray(
+	prereqs: Prereqs,
+	expression: luau.Expression,
+	arrayId: luau.AnyIdentifier,
+	lengthId: luau.AnyIdentifier,
+	pendingElements: number,
+	shouldUpdateLengthId: boolean,
+) {
 	const inputArray = prereqs.pushToVarIfNonId(expression, "array");
 	let inputLength: luau.Expression = luau.unary("#", inputArray);
 	if (shouldUpdateLengthId) {
 		inputLength = prereqs.pushToVar(inputLength, valueToIdStr(inputArray) + "Length");
 	}
 
-	luau.list.push(
-		result,
+	prereqs.push(
 		luau.create(luau.SyntaxKind.CallStatement, {
 			expression: luau.call(luau.globals.table.move, [
 				inputArray,
 				luau.number(1),
 				inputLength,
-				luau.binary(lengthId, "+", luau.number(amtElementsSinceUpdate + 1)),
+				luau.binary(lengthId, "+", luau.number(pendingElements + 1)),
 				arrayId,
 			]),
 		}),
 	);
 
 	if (shouldUpdateLengthId) {
-		luau.list.push(
-			result,
+		prereqs.push(
 			luau.create(luau.SyntaxKind.Assignment, {
 				left: lengthId,
 				operator: "+=",
@@ -67,27 +60,14 @@ const addArray: AddIterableToArrayBuilder = (
 			}),
 		);
 	}
-
-	return result;
-};
+}
 
 function createForLoopArrayBuilder(
 	valueName: string,
 	getLoopExpression: (expression: luau.Expression) => luau.Expression = expression => expression,
 ): AddIterableToArrayBuilder {
-	return (prereqs, expression, arrayId, lengthId, amtElementsSinceUpdate) => {
+	return (prereqs, expression, arrayId, lengthId) => {
 		const result = luau.list.make<luau.Statement>();
-
-		if (amtElementsSinceUpdate > 0) {
-			luau.list.push(
-				result,
-				luau.create(luau.SyntaxKind.Assignment, {
-					left: lengthId,
-					operator: "+=",
-					right: luau.number(amtElementsSinceUpdate),
-				}),
-			);
-		}
 
 		const valueId = luau.tempId(valueName);
 
@@ -124,19 +104,8 @@ const addString = createForLoopArrayBuilder("char", expression =>
 const addSet = createForLoopArrayBuilder("v");
 const addIterableFunction = createForLoopArrayBuilder("result");
 
-const addMap: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthId, amtElementsSinceUpdate) => {
+const addMap: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthId) => {
 	const result = luau.list.make<luau.Statement>();
-
-	if (amtElementsSinceUpdate > 0) {
-		luau.list.push(
-			result,
-			luau.create(luau.SyntaxKind.Assignment, {
-				left: lengthId,
-				operator: "+=",
-				right: luau.number(amtElementsSinceUpdate),
-			}),
-		);
-	}
 
 	const keyId = luau.tempId("k");
 	const valueId = luau.tempId("v");
@@ -166,25 +135,8 @@ const addMap: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthI
 	return result;
 };
 
-const addIterableFunctionLuaTuple: AddIterableToArrayBuilder = (
-	prereqs,
-	expression,
-	arrayId,
-	lengthId,
-	amtElementsSinceUpdate,
-) => {
+const addIterableFunctionLuaTuple: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthId) => {
 	const result = luau.list.make<luau.Statement>();
-
-	if (amtElementsSinceUpdate > 0) {
-		luau.list.push(
-			result,
-			luau.create(luau.SyntaxKind.Assignment, {
-				left: lengthId,
-				operator: "+=",
-				right: luau.number(amtElementsSinceUpdate),
-			}),
-		);
-	}
 
 	const iterFuncId = prereqs.pushToVar(expression, "iterFunc");
 	const valueId = luau.tempId("results");
@@ -230,19 +182,8 @@ const addIterableFunctionLuaTuple: AddIterableToArrayBuilder = (
 	return result;
 };
 
-const addGenerator: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthId, amtElementsSinceUpdate) => {
+const addGenerator: AddIterableToArrayBuilder = (prereqs, expression, arrayId, lengthId) => {
 	const result = luau.list.make<luau.Statement>();
-
-	if (amtElementsSinceUpdate > 0) {
-		luau.list.push(
-			result,
-			luau.create(luau.SyntaxKind.Assignment, {
-				left: lengthId,
-				operator: "+=",
-				right: luau.number(amtElementsSinceUpdate),
-			}),
-		);
-	}
 
 	const iterId = luau.tempId("result");
 	luau.list.push(
@@ -281,9 +222,7 @@ export function getAddIterableToArrayBuilder(
 	node: ts.Node,
 	type: ts.Type,
 ): AddIterableToArrayBuilder {
-	if (isDefinitelyType(type, isArrayType(state))) {
-		return addArray;
-	} else if (isDefinitelyType(type, isStringType)) {
+	if (isDefinitelyType(type, isStringType)) {
 		return addString;
 	} else if (isDefinitelyType(type, isSetType(state))) {
 		return addSet;
