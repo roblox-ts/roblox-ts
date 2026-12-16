@@ -218,6 +218,23 @@ return nil
 "
 `;
 
+exports[`preserves arithmetic in binding defaults while folding array indices 1`] = `
+"local rounded = options.rounded
+if rounded == nil then
+	rounded = x + 1e16 - 1e16
+end
+local sum = options.sum
+if sum == nil then
+	sum = x + 1_000
+end
+local item = options.item
+if item == nil then
+	item = table.remove(values, x)
+end
+return nil
+"
+`;
+
 exports[`preserves assignment receiver prerequisites 1`] = `
 "local count = 0
 local value

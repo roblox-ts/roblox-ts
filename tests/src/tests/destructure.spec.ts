@@ -1275,6 +1275,17 @@ export = () => {
 		expect(x).to.equal(5);
 	});
 
+	it("should preserve arithmetic in binding defaults while adjusting array indices", () => {
+		const empty: number[] = [];
+		const values = [42, 99];
+		const x = 1;
+		const [rounded = x + 1e16 - 1e16, sum = x + 1_000, item = values.remove(x - 1)] = empty;
+
+		expect(rounded).to.equal(0);
+		expect(sum).to.equal(1001);
+		expect(item).to.equal(42);
+	});
+
 	it("should support array binding literal with omitted expression", () => {
 		let a = 0;
 		let b = 0;
