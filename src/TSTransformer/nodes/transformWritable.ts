@@ -12,6 +12,7 @@ import {
 	effectsCommute,
 	EvaluationEffects,
 	getEffects,
+	getIntrinsicEffects,
 	isLateRead,
 	joinEffects,
 	NO_EFFECTS,
@@ -58,21 +59,31 @@ export function transformWritableAssignment(
 	prereqs: Prereqs,
 	writeNode: ts.Expression,
 	valueNode: ts.Expression,
-	readAfterWrite = false,
+	repeated = false,
 	readBeforeWrite = false,
 ) {
-	let writable = transformWritableExpression(state, prereqs, writeNode, readAfterWrite);
+	let writable = transformWritableExpression(state, prereqs, writeNode, false);
 	const valuePrereqs = new Prereqs();
 	const value = transformExpression(state, valuePrereqs, valueNode);
 	const prereqEffects = getEffects(valuePrereqs.statements);
 	const valueEffects = getEffects(value);
-	const effects = joinEffects(prereqEffects, valueEffects);
-	writable = captureWritableAssignmentTarget(prereqs, writable, prereqEffects, valueEffects);
-	// the assignment target and its old value may need separate snapshots
-	const readable =
-		readBeforeWrite && !effectsCommute(getEffects(writable), effects)
-			? prereqs.pushToVar(writable, "readable")
-			: writable;
+
+	// Luau reads a member before an inline RHS, but can read a local at the operator instruction
+	const readEffects = readBeforeWrite ? getIntrinsicEffects(writable) : NO_EFFECTS;
+	const captureRead = !effectsCommute(
+		readEffects,
+		luau.isAnyIdentifier(writable) ? joinEffects(prereqEffects, valueEffects) : prereqEffects,
+	);
+
+	// a member read can itself rebind the receiver or key through __index
+	writable = captureWritableAssignmentTarget(
+		prereqs,
+		writable,
+		prereqEffects,
+		joinEffects(readEffects, valueEffects),
+		repeated || captureRead,
+	);
+	const readable = captureRead ? prereqs.pushToVar(writable, "readable") : writable;
 	prereqs.pushList(valuePrereqs.statements);
 
 	return { writable, readable, value };
@@ -83,17 +94,23 @@ export function captureWritableAssignmentTarget(
 	writable: luau.WritableExpression,
 	prereqEffects: EvaluationEffects,
 	valueEffects: EvaluationEffects,
+	repeated = false,
 ) {
 	// Luau evaluates complex bases and keys before an inline RHS, but can read
 	// locals at the store instruction; hoisted prerequisites precede both
-	const intervening = (expression: luau.Expression) =>
-		joinEffects(prereqEffects, isLateRead(expression) ? valueEffects : NO_EFFECTS);
+	const needsCapture = (expression: luau.Expression, extra = NO_EFFECTS) =>
+		(repeated && !luau.isSimple(expression)) ||
+		!effectsCommute(
+			getEffects(expression),
+			joinEffects(prereqEffects, isLateRead(expression) ? valueEffects : NO_EFFECTS, extra),
+		);
 	if (!luau.isAnyIdentifier(writable)) {
 		const base = writable.expression;
 		const index = luau.isComputedIndexExpression(writable) ? writable.index : undefined;
-		const captureIndex = index !== undefined && !effectsCommute(getEffects(index), intervening(index));
-		const baseEffects = captureIndex ? joinEffects(intervening(base), getEffects(index)) : intervening(base);
-		const stableBase = !effectsCommute(getEffects(base), baseEffects) ? prereqs.pushToVar(base, "exp") : base;
+		const captureIndex = index !== undefined && needsCapture(index);
+		const stableBase = needsCapture(base, captureIndex ? getEffects(index) : NO_EFFECTS)
+			? prereqs.pushToVar(base, "exp")
+			: base;
 		if (luau.isComputedIndexExpression(writable)) {
 			writable = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
 				expression: stableBase,

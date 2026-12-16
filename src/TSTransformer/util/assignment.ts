@@ -33,6 +33,10 @@ export function getSimpleAssignmentOperator(
 	return COMPOUND_OPERATOR_MAP.get(operatorKind);
 }
 
+function compoundValue(readable: luau.WritableExpression, operator: luau.AssignmentOperator, value: luau.Expression) {
+	return luau.binary(readable, operator.slice(0, -1) as luau.BinaryOperator, value);
+}
+
 export function createAssignmentStatement(
 	writable: luau.WritableExpression,
 	operator: luau.AssignmentOperator,
@@ -42,9 +46,19 @@ export function createAssignmentStatement(
 	return luau.create(luau.SyntaxKind.Assignment, {
 		left: writable,
 		operator: readable === writable ? operator : "=",
-		right:
-			readable === writable ? value : luau.binary(readable, operator.slice(0, -1) as luau.BinaryOperator, value),
+		right: readable === writable ? value : compoundValue(readable, operator, value),
 	});
+}
+
+function assignMemberResult(
+	prereqs: Prereqs,
+	writable: luau.PropertyAccessExpression | luau.ComputedIndexExpression,
+	value: luau.Expression,
+) {
+	// reading a member again can invoke __index or observe a change made by __newindex
+	const result = prereqs.pushToVar(value, "result");
+	prereqs.push(luau.create(luau.SyntaxKind.Assignment, { left: writable, operator: "=", right: result }));
+	return result;
 }
 
 export function createAssignmentExpression(
@@ -54,6 +68,10 @@ export function createAssignmentExpression(
 	value: luau.Expression,
 	readable: luau.WritableExpression = writable,
 ) {
+	if (operator !== "=" && !luau.isAnyIdentifier(writable)) {
+		return assignMemberResult(prereqs, writable, compoundValue(readable, operator, value));
+	}
+
 	prereqs.push(createAssignmentStatement(writable, operator, value, readable));
 	return writable;
 }
@@ -83,10 +101,8 @@ export function createCompoundAssignmentExpression(
 	value: luau.Expression,
 	valueType: ts.Type,
 ) {
-	return createAssignmentExpression(
-		prereqs,
-		writable,
-		"=",
-		createBinaryFromOperator(prereqs, readable, writableType, operator, value, valueType),
-	);
+	const result = createBinaryFromOperator(prereqs, readable, writableType, operator, value, valueType);
+	return luau.isAnyIdentifier(writable)
+		? createAssignmentExpression(prereqs, writable, "=", result)
+		: assignMemberResult(prereqs, writable, result);
 }

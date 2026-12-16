@@ -1,0 +1,45 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures all tuple returns before a conflicting index 1`] = `
+"local function pair()
+	log()
+	return 7, 8
+end
+local _exp = { pair() }
+local value = _exp[key() + 1]
+return nil
+"
+`;
+
+exports[`preserves the existing convention for calls with ambiguous returns 1`] = `
+"local function pair()
+	return 7, 8
+end
+local function keep(value)
+	return value
+end
+local function read()
+	return keep({ pair() })
+end
+local stored = (read())[2]
+local forwarded = (select(2, invoke(pair)))
+return nil
+"
+`;
+
+exports[`selects tuple returns directly when the index can run first 1`] = `
+"local function pair()
+	return 7, 8
+end
+local i = 0
+local first = (pair())
+local second = (select(2, pair()))
+local _original = i
+i += 1
+local dynamic = (select(_original + 1, pair()))
+local _original_1 = i
+i += 1
+local bare = (select(_original_1 + 1, pair()))
+return nil
+"
+`;
