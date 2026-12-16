@@ -126,6 +126,43 @@ export const macroEvaluationCases = [
 		`,
 	},
 	{
+		name: "late argument reads",
+		source: `
+			let x = 7;
+			function change() { return ++x; }
+			const a = math.max(x, change());
+			const b = 1 ^ identity(x) ^ change();
+			const c = math.max(x + 1, change());
+			const d = [x, change()];
+			const max = math.max;
+			const e = max(change(), x, change());
+		`,
+	},
+	{
+		name: "late macro reads",
+		source: `
+			let xs = [1], text = "abc";
+			function change() { xs = []; text = "xyz"; return 1; }
+			xs.insert(change(), 7);
+			xs.push(change());
+			const tail = text.sub(change());
+			const saved = xs;
+			saved.push(change());
+		`,
+	},
+	{
+		name: "late method receiver",
+		source: `
+			declare let box: { get(value: number): number };
+			declare const other: typeof box;
+			function change() { box = other; return 2; }
+			const saved = box;
+			identity(box).get(change());
+			saved.get(change());
+			box.get(math.abs(2));
+		`,
+	},
+	{
 		name: "map callback reuse",
 		source: `
 			declare const array: number[];
@@ -188,6 +225,16 @@ export const macroEvaluationCases = [
 			declare const model: Model | undefined;
 			declare const values: Set<number>;
 			model?.["SetAttribute"]("size", values.size());
+		`,
+	},
+	{
+		name: "optional computed callee",
+		source: `
+			let obj = { f: () => 1 };
+			function key() { obj = { f: () => 2 }; return "f" as const; }
+			const saved = obj;
+			const a = obj[key()]?.();
+			const b = saved[key()]?.();
 		`,
 	},
 	{

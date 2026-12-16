@@ -48,13 +48,15 @@ General-purpose compiler temporaries are not assumed immutable.
 
 Luau can read a local's register at the consuming instruction, after a neighboring
 expression has executed. This affects arithmetic, comparisons, computed accesses,
-and assignment bases and keys. Complex assignment bases and keys, however, already
-evaluate before an inline RHS. Hoisted prerequisites precede both kinds of reference.
+assignment bases and keys, method receivers (`NAMECALL`), and optimized call
+arguments (`FASTCALL`). Complex assignment bases and keys already evaluate before
+an inline RHS. Hoisted prerequisites precede both kinds of reference.
 
 `ensureTransformOrder` applies the same effect checks to ordinary prerequisite
-hoisting. The expression and assignment transforms account for late register reads
-and preserve callable-property lookups before argument prerequisites. A compound
-assignment may need separate snapshots of its target and its old value.
+hoisting. In the same backward scan, `transformArguments` also checks late reads
+against later inline arguments. The combined argument effects cover a method's
+receiver. A callable property lookup only needs to cross argument prerequisites.
+A compound assignment may need separate snapshots of its target and its old value.
 
 ## Safety boundaries
 

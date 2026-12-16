@@ -4,7 +4,7 @@ import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { ConstructorMacro, MacroList } from "TSTransformer/macros/types";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { ensureTransformOrder, transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import ts from "typescript";
 
 function wrapWeak(state: TransformState, prereqs: Prereqs, node: ts.NewExpression, macro: ConstructorMacro) {
@@ -16,7 +16,7 @@ function wrapWeak(state: TransformState, prereqs: Prereqs, node: ts.NewExpressio
 
 const ArrayConstructor: ConstructorMacro = (state, prereqs, node) => {
 	if (node.arguments && node.arguments.length > 0) {
-		const args = ensureTransformOrder(state, prereqs, node.arguments);
+		const { args } = transformArguments(state, prereqs, node.arguments);
 		return luau.call(luau.globals.table.create, args);
 	}
 	return luau.array();

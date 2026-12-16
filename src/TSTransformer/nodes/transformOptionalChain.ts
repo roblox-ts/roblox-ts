@@ -5,15 +5,15 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import {
 	transformCallExpressionInner,
+	transformElementCallAccess,
 	transformElementCallExpressionInner,
 	transformPropertyCallExpressionInner,
 } from "TSTransformer/nodes/expressions/transformCallExpression";
 import { transformElementAccessExpressionInner } from "TSTransformer/nodes/expressions/transformElementAccessExpression";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { transformPropertyAccessExpressionInner } from "TSTransformer/nodes/expressions/transformPropertyAccessExpression";
-import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
@@ -59,7 +59,6 @@ interface PropertyCallItem extends OptionalChainItem<OptionalChainItemKind.Prope
 
 interface ElementCallItem extends OptionalChainItem<OptionalChainItemKind.ElementCall, ts.CallExpression> {
 	expression: ts.ElementAccessExpression;
-	argumentExpression: ts.Expression;
 	callOptional: boolean;
 	args: ReadonlyArray<ts.Expression>;
 }
@@ -115,7 +114,6 @@ function createElementCallItem(
 		expression,
 		kind: OptionalChainItemKind.ElementCall,
 		optional: expression.questionDotToken !== undefined,
-		argumentExpression: expression.argumentExpression,
 		callOptional: node.questionDotToken !== undefined,
 		args: node.arguments,
 	};
@@ -176,7 +174,6 @@ function transformChainItem(state: TransformState, prereqs: Prereqs, baseExpress
 			item.node,
 			item.expression,
 			baseExpression,
-			item.argumentExpression,
 			item.args,
 		);
 	}
@@ -236,6 +233,7 @@ function transformOptionalChainInner(
 		let isSuperCall = false;
 		let selfParam: luau.TemporaryIdentifier | undefined;
 
+		const receiverPrereqs = new Prereqs();
 		if (isCompoundCall(item)) {
 			isMethodCall = isMethod(state, item.expression);
 			isSuperCall = ts.isSuperProperty(item.expression);
@@ -254,22 +252,21 @@ function transformOptionalChainInner(
 				if (item.kind === OptionalChainItemKind.PropertyCall) {
 					baseExpression = luau.property(convertToIndexableExpression(baseExpression), item.name);
 				} else {
-					const expType = state.getType(item.expression.expression);
-
+					const { base, key } = transformElementCallAccess(
+						state,
+						receiverPrereqs,
+						item.expression,
+						baseExpression,
+					);
 					baseExpression = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-						expression: convertToIndexableExpression(baseExpression),
-						index: addOneIfArrayType(
-							state,
-							expType,
-							transformExpression(state, prereqs, item.argumentExpression),
-						),
+						expression: convertToIndexableExpression(base),
+						index: key,
 					});
 				}
 			}
 		}
 
 		// receiver initialization may need its own nil check before the optional call
-		const receiverPrereqs = new Prereqs();
 		tempId = createOrSetTempId(receiverPrereqs, tempId, baseExpression, chain[chain.length - 1].node);
 
 		const branchPrereqs = new Prereqs();
@@ -281,7 +278,7 @@ function transformOptionalChainInner(
 			if (macro) {
 				DiagnosticService.addDiagnostic(errors.noOptionalMacroCall(item.node));
 			} else {
-				const args = ensureTransformOrder(state, branchPrereqs, item.args);
+				const { args } = transformArguments(state, branchPrereqs, item.args);
 				if (isMethodCall) {
 					if (isSuperCall) {
 						args.unshift(luau.globals.self);
