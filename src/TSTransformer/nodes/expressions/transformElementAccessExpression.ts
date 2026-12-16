@@ -64,7 +64,6 @@ export function transformElementAccessExpressionInner(
 	prereqs: Prereqs,
 	node: ts.ElementAccessExpression,
 	expression: luau.Expression,
-	argumentExpression: ts.Expression,
 ) {
 	// a in a[b]
 	validateNotAnyType(state, node.expression);
@@ -76,7 +75,7 @@ export function transformElementAccessExpressionInner(
 	addIndexDiagnostics(state, node, memberType, receiverType);
 
 	const indexPrereqs = new Prereqs();
-	const index = transformExpression(state, indexPrereqs, argumentExpression);
+	const index = transformExpression(state, indexPrereqs, node.argumentExpression);
 
 	// optional chains already guard this access against nil
 	const nonNullableType = state.typeChecker.getNonNullableType(receiverType);
@@ -85,7 +84,7 @@ export function transformElementAccessExpressionInner(
 			prereqs,
 			expression,
 			{ expression: index, prereqs: indexPrereqs.statements },
-			state.getType(argumentExpression),
+			state.getType(node.argumentExpression),
 		);
 	}
 

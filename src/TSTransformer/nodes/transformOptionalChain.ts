@@ -21,165 +21,48 @@ import { getFirstDefinedSymbol } from "TSTransformer/util/types";
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
-enum OptionalChainItemKind {
-	PropertyAccess,
-	ElementAccess,
-	Call,
-	PropertyCall,
-	ElementCall,
-}
+type ChainItem =
+	| { node: ts.AccessExpression | ts.CallExpression; callee?: undefined }
+	| { node: ts.CallExpression; callee: ts.AccessExpression };
 
-interface OptionalChainItem<T extends OptionalChainItemKind, U extends ts.Expression> {
-	kind: T;
-	node: U;
-	optional: boolean;
-}
-
-interface PropertyAccessItem extends OptionalChainItem<
-	OptionalChainItemKind.PropertyAccess,
-	ts.PropertyAccessExpression
-> {
-	name: string;
-}
-
-interface ElementAccessItem extends OptionalChainItem<OptionalChainItemKind.ElementAccess, ts.ElementAccessExpression> {
-	expression: ts.Expression;
-}
-
-interface CallItem extends OptionalChainItem<OptionalChainItemKind.Call, ts.CallExpression> {
-	args: ReadonlyArray<ts.Expression>;
-}
-
-interface PropertyCallItem extends OptionalChainItem<OptionalChainItemKind.PropertyCall, ts.CallExpression> {
-	expression: ts.PropertyAccessExpression;
-	name: string;
-	callOptional: boolean;
-	args: ReadonlyArray<ts.Expression>;
-}
-
-interface ElementCallItem extends OptionalChainItem<OptionalChainItemKind.ElementCall, ts.CallExpression> {
-	expression: ts.ElementAccessExpression;
-	argumentExpression: ts.Expression;
-	callOptional: boolean;
-	args: ReadonlyArray<ts.Expression>;
-}
-
-function createPropertyAccessItem(node: ts.PropertyAccessExpression): PropertyAccessItem {
-	return {
-		node,
-		kind: OptionalChainItemKind.PropertyAccess,
-		optional: node.questionDotToken !== undefined,
-		name: node.name.text,
-	};
-}
-
-function createElementAccessItem(node: ts.ElementAccessExpression): ElementAccessItem {
-	return {
-		node,
-		kind: OptionalChainItemKind.ElementAccess,
-		optional: node.questionDotToken !== undefined,
-		expression: node.argumentExpression,
-	};
-}
-
-function createCallItem(node: ts.CallExpression): CallItem {
-	return {
-		node,
-		kind: OptionalChainItemKind.Call,
-		optional: node.questionDotToken !== undefined,
-		args: node.arguments,
-	};
-}
-
-function createPropertyCallItem(
-	node: PropertyCallItem["node"],
-	expression: PropertyCallItem["expression"],
-): PropertyCallItem {
-	return {
-		node,
-		expression,
-		kind: OptionalChainItemKind.PropertyCall,
-		optional: expression.questionDotToken !== undefined,
-		name: expression.name.text,
-		callOptional: node.questionDotToken !== undefined,
-		args: node.arguments,
-	};
-}
-
-function createElementCallItem(
-	node: ElementCallItem["node"],
-	expression: ElementCallItem["expression"],
-): ElementCallItem {
-	return {
-		node,
-		expression,
-		kind: OptionalChainItemKind.ElementCall,
-		optional: expression.questionDotToken !== undefined,
-		argumentExpression: expression.argumentExpression,
-		callOptional: node.questionDotToken !== undefined,
-		args: node.arguments,
-	};
-}
-
-type ChainItem = PropertyAccessItem | ElementAccessItem | CallItem | PropertyCallItem | ElementCallItem;
-
-export function flattenOptionalChain(expression: ts.Expression) {
+function flattenOptionalChain(expression: ts.Expression) {
 	const chain = new Array<ChainItem>();
-	while (true) {
-		if (ts.isPropertyAccessExpression(expression)) {
-			chain.unshift(createPropertyAccessItem(expression));
-			expression = expression.expression;
-		} else if (ts.isElementAccessExpression(expression)) {
-			chain.unshift(createElementAccessItem(expression));
-			expression = expression.expression;
-		} else if (ts.isCallExpression(expression)) {
-			// this is a bit of a mess..
-			const subExp = skipDownwards(expression.expression);
-			if (ts.isPropertyAccessExpression(subExp)) {
-				chain.unshift(createPropertyCallItem(expression, subExp));
-				expression = subExp.expression;
-			} else if (ts.isElementAccessExpression(subExp)) {
-				chain.unshift(createElementCallItem(expression, subExp));
-				expression = subExp.expression;
+	while (ts.isAccessExpression(expression) || ts.isCallExpression(expression)) {
+		if (ts.isCallExpression(expression)) {
+			const callee = skipDownwards(expression.expression);
+			// keep a member call together so it retains its receiver
+			if (ts.isAccessExpression(callee)) {
+				chain.push({ node: expression, callee });
+				expression = callee.expression;
 			} else {
-				chain.unshift(createCallItem(expression));
-				expression = subExp;
+				chain.push({ node: expression });
+				expression = callee;
 			}
 		} else {
-			break;
+			chain.push({ node: expression });
+			expression = expression.expression;
 		}
 	}
 	return { chain, expression };
 }
 
-function transformChainItem(state: TransformState, prereqs: Prereqs, baseExpression: luau.Expression, item: ChainItem) {
-	if (item.kind === OptionalChainItemKind.PropertyAccess) {
-		return transformPropertyAccessExpressionInner(state, prereqs, item.node, baseExpression, item.name);
-	} else if (item.kind === OptionalChainItemKind.ElementAccess) {
-		return transformElementAccessExpressionInner(state, prereqs, item.node, baseExpression, item.expression);
-	} else if (item.kind === OptionalChainItemKind.Call) {
-		return transformCallExpressionInner(state, prereqs, item.node, baseExpression, item.args);
-	} else if (item.kind === OptionalChainItemKind.PropertyCall) {
-		return transformPropertyCallExpressionInner(
-			state,
-			prereqs,
-			item.node,
-			item.expression,
-			baseExpression,
-			item.name,
-			item.args,
-		);
-	} else {
-		return transformElementCallExpressionInner(
-			state,
-			prereqs,
-			item.node,
-			item.expression,
-			baseExpression,
-			item.argumentExpression,
-			item.args,
-		);
+function transformChainItem(
+	state: TransformState,
+	prereqs: Prereqs,
+	base: luau.Expression,
+	{ node, callee }: ChainItem,
+) {
+	if (callee) {
+		return ts.isPropertyAccessExpression(callee)
+			? transformPropertyCallExpressionInner(state, prereqs, node, callee, base)
+			: transformElementCallExpressionInner(state, prereqs, node, callee, base);
 	}
+	if (ts.isCallExpression(node)) {
+		return transformCallExpressionInner(state, prereqs, node, base);
+	}
+	return ts.isPropertyAccessExpression(node)
+		? transformPropertyAccessExpressionInner(state, prereqs, node, base)
+		: transformElementAccessExpressionInner(state, prereqs, node, base);
 }
 
 function createOrSetTempId(
@@ -217,51 +100,53 @@ function createNilCheck(tempId: luau.TemporaryIdentifier, statements: luau.List<
 	});
 }
 
-function isCompoundCall(item: ChainItem): item is PropertyCallItem | ElementCallItem {
-	return item.kind === OptionalChainItemKind.PropertyCall || item.kind === OptionalChainItemKind.ElementCall;
-}
-
 function transformOptionalChainInner(
 	state: TransformState,
 	prereqs: Prereqs,
 	chain: Array<ChainItem>,
 	baseExpression: luau.Expression,
 	tempId: luau.TemporaryIdentifier | undefined = undefined,
-	index = 0,
+	index = chain.length - 1,
 ): luau.Expression {
-	if (index >= chain.length) return baseExpression;
+	if (index < 0) {
+		return baseExpression;
+	}
+
 	const item = chain[index];
-	if (item.optional || (isCompoundCall(item) && item.callOptional)) {
+	const { node, callee } = item;
+	const optional = (callee ?? node).questionDotToken;
+	const optionalCall = callee && node.questionDotToken;
+	if (optional || optionalCall) {
 		let isMethodCall = false;
 		let isSuperCall = false;
 		let selfParam: luau.TemporaryIdentifier | undefined;
 
-		if (isCompoundCall(item)) {
-			isMethodCall = isMethod(state, item.expression);
-			isSuperCall = ts.isSuperProperty(item.expression);
+		if (callee) {
+			isMethodCall = isMethod(state, callee);
+			isSuperCall = ts.isSuperProperty(callee);
 
-			if (item.callOptional && isMethodCall && !isSuperCall) {
+			if (optionalCall && isMethodCall && !isSuperCall) {
 				selfParam = prereqs.pushToVar(baseExpression, "self");
 				baseExpression = selfParam;
 			}
 
-			if (item.optional) {
-				tempId = createOrSetTempId(prereqs, tempId, baseExpression, chain[chain.length - 1].node);
+			if (optional) {
+				tempId = createOrSetTempId(prereqs, tempId, baseExpression, chain[0].node);
 				baseExpression = tempId;
 			}
 
-			if (item.callOptional) {
-				if (item.kind === OptionalChainItemKind.PropertyCall) {
-					baseExpression = luau.property(convertToIndexableExpression(baseExpression), item.name);
+			if (optionalCall) {
+				if (ts.isPropertyAccessExpression(callee)) {
+					baseExpression = luau.property(convertToIndexableExpression(baseExpression), callee.name.text);
 				} else {
-					const expType = state.getType(item.expression.expression);
+					const expType = state.getType(callee.expression);
 
 					baseExpression = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
 						expression: convertToIndexableExpression(baseExpression),
 						index: addOneIfArrayType(
 							state,
 							expType,
-							transformExpression(state, prereqs, item.argumentExpression),
+							transformExpression(state, prereqs, callee.argumentExpression),
 						),
 					});
 				}
@@ -270,18 +155,18 @@ function transformOptionalChainInner(
 
 		// receiver initialization may need its own nil check before the optional call
 		const receiverPrereqs = new Prereqs();
-		tempId = createOrSetTempId(receiverPrereqs, tempId, baseExpression, chain[chain.length - 1].node);
+		tempId = createOrSetTempId(receiverPrereqs, tempId, baseExpression, chain[0].node);
 
 		const branchPrereqs = new Prereqs();
 		let newExpression: luau.Expression | undefined;
-		if (isCompoundCall(item) && item.callOptional) {
-			const expType = state.typeChecker.getNonOptionalType(state.getType(item.node.expression));
+		if (optionalCall) {
+			const expType = state.typeChecker.getNonOptionalType(state.getType(node.expression));
 			const symbol = getFirstDefinedSymbol(state, expType);
 			const macro = symbol && state.services.macroManager.getPropertyCallMacro(symbol);
 			if (macro) {
-				DiagnosticService.addDiagnostic(errors.noOptionalMacroCall(item.node));
+				DiagnosticService.addDiagnostic(errors.noOptionalMacroCall(node));
 			} else {
-				const args = ensureTransformOrder(state, branchPrereqs, item.args);
+				const args = ensureTransformOrder(state, branchPrereqs, node.arguments);
 				if (isMethodCall) {
 					if (isSuperCall) {
 						args.unshift(luau.globals.self);
@@ -289,15 +174,15 @@ function transformOptionalChainInner(
 						args.unshift(selfParam!);
 					}
 				}
-				newExpression = wrapReturnIfLuaTuple(state, item.node, luau.call(tempId, args));
+				newExpression = wrapReturnIfLuaTuple(state, node, luau.call(tempId, args));
 			}
 		} else {
 			newExpression = transformChainItem(state, branchPrereqs, tempId, item);
 		}
 		const newValue = newExpression
-			? transformOptionalChainInner(state, branchPrereqs, chain, newExpression, tempId, index + 1)
+			? transformOptionalChainInner(state, branchPrereqs, chain, newExpression, tempId, index - 1)
 			: luau.none();
-		const isUsed = !luau.isNone(newValue) && !isUsedAsStatement(item.node);
+		const isUsed = !luau.isNone(newValue) && !isUsedAsStatement(node);
 
 		if (tempId !== newValue && isUsed) {
 			branchPrereqs.push(
@@ -317,7 +202,7 @@ function transformOptionalChainInner(
 
 		receiverPrereqs.push(createNilCheck(tempId, branchPrereqs.statements));
 
-		if (isCompoundCall(item) && item.optional && item.callOptional) {
+		if (optional && optionalCall) {
 			prereqs.push(createNilCheck(tempId, receiverPrereqs.statements));
 		} else {
 			prereqs.pushList(receiverPrereqs.statements);
@@ -331,7 +216,7 @@ function transformOptionalChainInner(
 			chain,
 			transformChainItem(state, prereqs, baseExpression, item),
 			tempId,
-			index + 1,
+			index - 1,
 		);
 	}
 }
