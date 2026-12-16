@@ -5,6 +5,7 @@ import { transformExpression } from "TSTransformer/nodes/expressions/transformEx
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { createHoistDeclaration } from "TSTransformer/util/createHoistDeclaration";
 import { expressionMightMutate } from "TSTransformer/util/expressionMightMutate";
+import { getLastNonCommentStatement } from "TSTransformer/util/getLastNonCommentStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
@@ -114,7 +115,8 @@ function transformClauseStatements(
 			? transformStatementList(state, firstStatement, firstStatement.statements)
 			: transformStatementList(state, node, node.statements);
 
-	const canFallThroughFrom = statements.tail === undefined || !luau.isFinalStatement(statements.tail.value);
+	const lastStatement = getLastNonCommentStatement(statements.tail);
+	const canFallThroughFrom = lastStatement === undefined || !luau.isFinalStatement(lastStatement.value);
 	if (canFallThroughFrom && shouldUpdateFallThroughFlag) {
 		luau.list.push(
 			statements,
@@ -197,30 +199,43 @@ function transformCaseSelection(
 		transformCaseClauseExpression(state, caseClause.expression, switchExpression, fallThroughFlagId, false),
 	);
 
-	let selection: luau.IfStatement | luau.List<luau.Statement> = luau.list.make();
-	for (let i = caseExpressions.length - 1; i >= 0; i--) {
+	// a flat sequence keeps one label temporary in scope at a time and bounds the nesting depth
+	const selection = luau.list.make<luau.Statement>();
+	for (let i = 0; i < caseExpressions.length; i++) {
 		const { condition, prereqStatements } = caseExpressions[i];
-		const ifStatement: luau.IfStatement = luau.create(luau.SyntaxKind.IfStatement, {
-			condition,
-			statements: luau.list.make<luau.Statement>(
-				luau.create(luau.SyntaxKind.Assignment, {
-					left: caseIndexId,
-					operator: "=",
-					right: luau.number(i + 1),
-				}),
-			),
-			elseBody: selection,
-		});
+		const noMatchCondition = luau.unary("not", caseIndexId);
+		const createMatch = (matchCondition: luau.Expression) =>
+			luau.create(luau.SyntaxKind.IfStatement, {
+				condition: matchCondition,
+				statements: luau.list.make<luau.Statement>(
+					luau.create(luau.SyntaxKind.Assignment, {
+						left: caseIndexId,
+						operator: "=",
+						right: luau.number(i + 1),
+					}),
+				),
+				elseBody: luau.list.make(),
+			});
 
-		if (luau.list.isEmpty(prereqStatements)) {
-			selection = ifStatement;
+		if (i === 0) {
+			luau.list.pushList(selection, prereqStatements);
+			luau.list.push(selection, createMatch(condition));
+		} else if (luau.list.isEmpty(prereqStatements)) {
+			luau.list.push(selection, createMatch(luau.binary(noMatchCondition, "and", condition)));
 		} else {
-			luau.list.push(prereqStatements, ifStatement);
-			selection = prereqStatements;
+			luau.list.push(prereqStatements, createMatch(condition));
+			luau.list.push(
+				selection,
+				luau.create(luau.SyntaxKind.IfStatement, {
+					condition: noMatchCondition,
+					statements: prereqStatements,
+					elseBody: luau.list.make(),
+				}),
+			);
 		}
 	}
 
-	return luau.list.isList(selection) ? selection : luau.list.make<luau.Statement>(selection);
+	return selection;
 }
 
 function transformDefaultClauseWithLaterCases(

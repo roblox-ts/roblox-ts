@@ -355,6 +355,27 @@ export = () => {
 		expect(classify("missing")).to.equal("b");
 	});
 
+	it("should not fall through from a braced clause that ends with a comment", () => {
+		function classify(value: number) {
+			switch (value) {
+				case 1: {
+					return "one";
+					// one
+				}
+				default: {
+					return "default";
+					// default
+				}
+				case 2:
+					return "two";
+			}
+		}
+
+		expect(classify(1)).to.equal("one");
+		expect(classify(2)).to.equal("two");
+		expect(classify(3)).to.equal("default");
+	});
+
 	it("should preserve the operand when a shared case declaration shadows it", () => {
 		function classify(value: string) {
 			switch (value) {

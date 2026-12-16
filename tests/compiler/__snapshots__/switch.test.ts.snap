@@ -59,7 +59,8 @@ exports[`declares the fallthrough flag when a case after default falls into anot
 		local _case
 		if value == 1 then
 			_case = 1
-		elseif value == 2 then
+		end
+		if not _case and value == 2 then
 			_case = 2
 		end
 		if not _case then
@@ -93,6 +94,85 @@ exports[`declares the fallthrough flag when default falls into a case 1`] = `
 		if _fallthrough or _case == 1 then
 			print("one")
 			break
+		end
+	until true
+end
+return nil
+"
+`;
+
+exports[`does not fall through from a braced case that returns before another case with a trailing comment 1`] = `
+"local function handle(value)
+	repeat
+		if value == 1 then
+			return 1
+			-- one
+		end
+		if value == 2 then
+			return 2
+		end
+	until true
+end
+return nil
+"
+`;
+
+exports[`does not fall through from a braced case that returns before default with a trailing comment 1`] = `
+"local function handle(value)
+	repeat
+		if value == 1 then
+			return 1
+			-- one
+		end
+		local _case
+		if value == 2 then
+			_case = 1
+		end
+		if not _case then
+			return 0
+		end
+		if _case == 1 then
+			return 2
+		end
+	until true
+end
+return nil
+"
+`;
+
+exports[`does not fall through from a braced default that breaks before a case with a trailing comment 1`] = `
+"local function handle(value)
+	repeat
+		local _case
+		if value == 2 then
+			_case = 1
+		end
+		if not _case then
+			break
+			-- fallback
+		end
+		if _case == 1 then
+			return 2
+		end
+	until true
+end
+return nil
+"
+`;
+
+exports[`does not fall through from a braced default that returns before a case with a trailing comment 1`] = `
+"local function handle(value)
+	repeat
+		local _case
+		if value == 2 then
+			_case = 1
+		end
+		if not _case then
+			return 1
+			-- fallback
+		end
+		if _case == 1 then
+			return 2
 		end
 	until true
 end
@@ -254,6 +334,39 @@ exports[`retains operand captures for property operands with literal cases 1`] =
 			return 1
 		end
 		if _exp == "b" then
+			return 2
+		end
+	until true
+end
+return nil
+"
+`;
+
+exports[`scopes each case value after default to its own comparison 1`] = `
+"local function label(name)
+	return name
+end
+local function handle(value)
+	local _exp = value
+	repeat
+		local _case
+		local _caseValue = label("a")
+		if _exp == _caseValue then
+			_case = 1
+		end
+		if not _case then
+			local _caseValue_1 = label("b")
+			if _exp == _caseValue_1 then
+				_case = 2
+			end
+		end
+		if not _case then
+			return 0
+		end
+		if _case == 1 then
+			return 1
+		end
+		if _case == 2 then
 			return 2
 		end
 	until true
