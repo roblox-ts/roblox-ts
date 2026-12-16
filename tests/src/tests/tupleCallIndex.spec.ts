@@ -126,6 +126,8 @@ export = () => {
 		expect((read(false))[1]).to.equal(8);
 		// prettier-ignore
 		expect((stored())[1]).to.equal(8);
+		// prettier-ignore
+		expect((capture(pair())())[1]).to.equal(8);
 	});
 
 	it("should select forwarded returns through an indexed access type", () => {
