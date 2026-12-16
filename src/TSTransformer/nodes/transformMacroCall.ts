@@ -4,12 +4,26 @@ import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
+import { CALL_MACROS } from "TSTransformer/macros/callMacros";
+import { PROPERTY_CALL_MACROS } from "TSTransformer/macros/propertyCallMacros";
 import { CallMacro, PropertyCallMacro } from "TSTransformer/macros/types";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { EvaluationOperand, planEvaluation } from "TSTransformer/util/evaluation/plan";
-import { isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
+import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
+import { isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
+
+// these macros retrieve a value that is already stored as a single Luau value
+export const STORED_VALUE_MACROS = new Set<CallMacro | PropertyCallMacro>([
+	CALL_MACROS.identity,
+	PROPERTY_CALL_MACROS.ReadonlyMap.get,
+	PROPERTY_CALL_MACROS.ReadonlyArray.find,
+	PROPERTY_CALL_MACROS.Array.pop,
+	PROPERTY_CALL_MACROS.Array.shift,
+	PROPERTY_CALL_MACROS.Array.remove,
+	PROPERTY_CALL_MACROS.Array.unorderedRemove,
+]);
 
 export function transformMacroCall(
 	macro: CallMacro | PropertyCallMacro,
@@ -64,5 +78,18 @@ export function transformMacroCall(
 			args.filter(arg => !luau.isNone(arg)),
 		),
 	);
+
+	if (STORED_VALUE_MACROS.has(macro)) {
+		// force table.remove to one result for tuple consumers, leaving discarded calls as statements
+		if (
+			luau.isCall(result) &&
+			!isUsedAsStatement(node) &&
+			isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node)))
+		) {
+			return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: result });
+		}
+		return result;
+	}
+
 	return wrapReturnIfLuaTuple(state, node, result);
 }

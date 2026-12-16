@@ -41,6 +41,7 @@
 - Fixed using `$tuple()` with a type assertion ([#2809][2809])
 - Fixed `for...of` loops dropping variadic elements from `IterableFunction<LuaTuple<T>>` ([#3044][3044])
 - Fixed tuple iterator loops and array spreads continuing after the first return value is `undefined` ([#3064][3064])
+- Fixed stored `LuaTuple` values being wrapped again by collection methods and missing entries becoming empty tables ([#3101][3101])
 - Fixed callbacks whose generic `this` type resolves to `void` emitting an unnecessary `self` parameter ([#3078][3078])
 - Fixed direct and optional calls shifting arguments when a function expects a `this` receiver ([#3082][3082])
 - Fixed async functions continuing to run after cancellation ([#2957][2957])
@@ -826,4 +827,5 @@ Changes prior to 1.0.0-beta.0 have been removed from this page since the entire 
 [3083]: https://github.com/roblox-ts/roblox-ts/pull/3083
 [3087]: https://github.com/roblox-ts/roblox-ts/pull/3087
 [3090]: https://github.com/roblox-ts/roblox-ts/pull/3090
+[3101]: https://github.com/roblox-ts/roblox-ts/pull/3101
 [roblox-ts/luau-ast#483]: https://github.com/roblox-ts/luau-ast/pull/483

@@ -5,6 +5,7 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
+import { STORED_VALUE_MACROS } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
@@ -15,7 +16,13 @@ import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from 
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
 import { offset } from "TSTransformer/util/offset";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
-import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
+import {
+	getFirstDefinedSymbol,
+	isDefinitelyType,
+	isLuaTupleType,
+	isMixedStringType,
+	isStringType,
+} from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
@@ -43,6 +50,13 @@ function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
 	return ts.isBlock(fn.body)
 		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
 		: returnsTuple(fn.body);
+}
+
+function returnsStoredValue(state: TransformState, call: ts.CallExpression) {
+	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));
+	const { macroManager } = state.services;
+	const macro = symbol && (macroManager.getCallMacro(symbol) ?? macroManager.getPropertyCallMacro(symbol));
+	return macro && STORED_VALUE_MACROS.has(macro);
 }
 
 export function transformElementAccessExpressionInner(
@@ -97,7 +111,13 @@ export function transformElementAccessExpressionInner(
 	);
 	if (capture) {
 		// stored tuples are already tables, but ambiguous calls still use the existing capture convention
-		if (tupleCall || (ts.isCallExpression(skipDownwards(node.expression)) && isLuaTupleType(state)(receiverType))) {
+		const receiver = skipDownwards(node.expression);
+		if (
+			tupleCall ||
+			(ts.isCallExpression(receiver) &&
+				isLuaTupleType(state)(receiverType) &&
+				!returnsStoredValue(state, receiver))
+		) {
 			expression = luau.array([expression]);
 		}
 

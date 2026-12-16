@@ -1,0 +1,54 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`emits discarded tuple removals as call statements 1`] = `
+"table.remove(values, 1)
+table.remove(values, 1)
+local function discard(optional)
+	local _result = optional
+	if _result ~= nil then
+		table.remove(_result, 1)
+	end
+	local _result_1 = optional
+	if _result_1 ~= nil then
+		table.remove(_result_1, 1)
+	end
+end
+return {
+	discard = discard,
+}
+"
+`;
+
+exports[`keeps stored tuple map values unboxed 1`] = `
+"local present = values.present
+local missing = values.missing
+return {
+	present = present,
+	missing = missing,
+}
+"
+`;
+
+exports[`preserves scalar table removal results through indexing and destructuring 1`] = `
+"local first = (table.remove(values, 1))[1]
+local _binding = (table.remove(values, 1))
+local number = _binding[1]
+local text = _binding[2]
+return {
+	first = first,
+	number = number,
+	text = text,
+}
+"
+`;
+
+exports[`wraps native string macro tuples only when required 1`] = `
+"local stored = { string.find("abc", "b") }
+local first, last = string.find("abc", "b")
+return {
+	stored = stored,
+	first = first,
+	last = last,
+}
+"
+`;
