@@ -606,6 +606,16 @@ export = () => {
 		foo(undefined, "A", undefined, "B", undefined, "C", undefined);
 	});
 
+	it("should adjust indices after arithmetic with large or fractional literals", () => {
+		const values = [42, 99];
+		const large = 1e16;
+		const fraction = -0.13;
+
+		expect(values.indexOf(42, large - 1e16)).to.equal(0);
+		expect(values.indexOf(42, fraction + 0.13)).to.equal(0);
+		expect(values[fraction + 0.13]).to.equal(42);
+	});
+
 	// this test covers an optimization in offset()
 	it("should support indexing with binary expressions", () => {
 		const arr = [1, 2, 3];
@@ -629,13 +639,17 @@ export = () => {
 		expect(arr[zero + 2.1 - 0.1]).to.equal(3);
 		expect(arr[arr.size() - 1.1 + 0.1]).to.equal(3);
 		expect(arr[arr.size() - 2.1 + 0.1]).to.equal(2);
-		expect(arr[arr.size() - 3.1 + 0.1]).to.equal(1);
+		expect(arr[arr.size() - 3.125 + 0.125]).to.equal(1);
 
 		expect(arr[zero - -0.1 + -0.1]).to.equal(1);
 		expect(arr[zero - -1.1 + -0.1]).to.equal(2);
 		expect(arr[zero - -2.1 + -0.1]).to.equal(3);
 		expect(arr[arr.size() + -1.1 - -0.1]).to.equal(3);
 		expect(arr[arr.size() + -2.1 - -0.1]).to.equal(2);
-		expect(arr[arr.size() + -3.1 - -0.1]).to.equal(1);
+		expect(arr[arr.size() + -3.125 - -0.125]).to.equal(1);
+
+		// 3 - 3.1 + 0.1 rounds slightly below zero
+		expect(arr[arr.size() - 3.1 + 0.1]).to.equal(undefined);
+		expect(arr[arr.size() + -3.1 - -0.1]).to.equal(undefined);
 	});
 };

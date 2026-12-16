@@ -103,6 +103,8 @@ export const macroEvaluationCases = [
 			declare const array: number[];
 			declare function index(): number;
 			const result = array.remove(index() - 1);
+			const large = array.indexOf(42, index() - 1e16);
+			const fractional = array.indexOf(42, index() + 0.13);
 		`,
 	},
 	{
