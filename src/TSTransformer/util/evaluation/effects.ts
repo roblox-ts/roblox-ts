@@ -119,6 +119,10 @@ function isExposedBinding(key: Binding, wildcard: symbol) {
 	return typeof key !== "number";
 }
 
+export function isCaptured(identifier: luau.AnyIdentifier) {
+	return isExposedBinding(getBinding(identifier), USER_READS);
+}
+
 function hasExposedBinding(bindings: Bindings, wildcard: symbol) {
 	for (const key of bindings) {
 		if (isExposedBinding(key, wildcard)) {
@@ -219,6 +223,11 @@ for (const expression of [
 	markBuiltinReference(expression, MAY_THROW);
 }
 
+export function getWriteEffects(target: luau.WritableExpression): EvaluationEffects {
+	// property writes can invoke __newindex or immediate Instance signal handlers
+	return luau.isAnyIdentifier(target) ? { ...NO_EFFECTS, writes: new Set([getBinding(target)]) } : UNKNOWN_EFFECTS;
+}
+
 /** direct effect, excluding child evaluation. Unknown syntax fails closed. */
 export function getIntrinsicEffects(node: luau.Node): EvaluationEffects {
 	if (luau.isAnyIdentifier(node)) {
@@ -268,14 +277,7 @@ export function getIntrinsicEffects(node: luau.Node): EvaluationEffects {
 	}
 	if (luau.isAssignment(node) || luau.isVariableDeclaration(node)) {
 		const targets = luau.list.isList(node.left) ? luau.list.toArray(node.left) : [node.left];
-		// property writes can invoke __newindex or immediate Instance signal handlers
-		return joinEffects(
-			...targets.map(target =>
-				luau.isAnyIdentifier(target)
-					? { ...NO_EFFECTS, writes: new Set([getBinding(target)]) }
-					: UNKNOWN_EFFECTS,
-			),
-		);
+		return joinEffects(...targets.map(getWriteEffects));
 	}
 	if (luau.isForStatement(node)) {
 		// generalized iteration can call __iter
@@ -320,6 +322,29 @@ export function forEachChild(node: luau.Node, callback: (child: luau.Node) => vo
 	}
 }
 
+// collect effects incrementally without copying growing binding sets after each step
+export class EffectSummary implements EvaluationEffects {
+	public readonly reads = new Set<Binding>();
+	public readonly writes = new Set<Binding>();
+	public readsHeap = false;
+	public writesHeap = false;
+	public throws = false;
+	public allocates = false;
+
+	public add(effects: EvaluationEffects) {
+		for (const key of effects.reads) {
+			this.reads.add(key);
+		}
+		for (const key of effects.writes) {
+			this.writes.add(key);
+		}
+		this.readsHeap ||= effects.readsHeap;
+		this.writesHeap ||= effects.writesHeap;
+		this.throws ||= effects.throws;
+		this.allocates ||= effects.allocates;
+	}
+}
+
 export function getEffects(node: luau.Node | luau.List<luau.Statement>): EvaluationEffects {
 	if (luau.list.isList(node)) {
 		if (luau.list.isEmpty(node)) {
@@ -333,8 +358,7 @@ export function getEffects(node: luau.Node | luau.List<luau.Statement>): Evaluat
 			return ALLOCATION;
 		}
 	}
-	// accumulate once per subtree instead of copying growing binding sets at every level
-	const result = { ...NO_EFFECTS, reads: new Set<Binding>(), writes: new Set<Binding>() };
+	const result = new EffectSummary();
 	function visit(node: luau.Node) {
 		if (isConstantReference(node)) {
 			return;
@@ -344,17 +368,7 @@ export function getEffects(node: luau.Node | luau.List<luau.Statement>): Evaluat
 			result.allocates = true;
 			return;
 		}
-		const effects = getIntrinsicEffects(node);
-		for (const key of effects.reads) {
-			result.reads.add(key);
-		}
-		for (const key of effects.writes) {
-			result.writes.add(key);
-		}
-		result.readsHeap ||= effects.readsHeap;
-		result.writesHeap ||= effects.writesHeap;
-		result.throws ||= effects.throws;
-		result.allocates ||= effects.allocates;
+		result.add(getIntrinsicEffects(node));
 		forEachChild(node, visit);
 	}
 	if (luau.list.isList(node)) {
