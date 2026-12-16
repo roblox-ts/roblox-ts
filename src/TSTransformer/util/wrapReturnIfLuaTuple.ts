@@ -2,6 +2,7 @@ import luau from "@roblox-ts/luau-ast";
 import { TransformState } from "TSTransformer";
 import { arrayBindingPatternContainsHoists } from "TSTransformer/util/arrayBindingPatternContainsHoists";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
+import { getTupleCallKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import { skipUpwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
@@ -47,7 +48,12 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 
 	// `foo()[n]`
 	if (ts.isElementAccessExpression(parent) && parent.questionDotToken === undefined) {
-		return false;
+		// parentheses end an optional chain, so its temporary must hold all values for the outer index
+		return (
+			ts.isOptionalChain(node) &&
+			!ts.isOptionalChain(parent) &&
+			getTupleCallKind(state, node) === TupleCallKind.Multiple
+		);
 	}
 
 	// `return foo()`
@@ -60,7 +66,12 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 		return false;
 	}
 
-	return true;
+	// a spread argument supplies multiple values and uses the existing argument capture
+	if (ts.isSpreadElement(parent) && ts.isCallExpression(parent.parent)) {
+		return true;
+	}
+
+	return getTupleCallKind(state, node) !== TupleCallKind.Stored;
 }
 
 export function wrapReturnIfLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {

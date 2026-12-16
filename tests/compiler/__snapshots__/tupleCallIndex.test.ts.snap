@@ -11,6 +11,72 @@ return nil
 "
 `;
 
+exports[`keeps generic tuple results stored through indexing 1`] = `
+"local function keep(v)
+	return v
+end
+local function capture(v)
+	return function()
+		return v
+	end
+end
+local stored = capture(p)
+local _binding = (stored())
+local first = _binding[1]
+local second = _binding[2]
+local _binding_1 = keep(p)
+local a = _binding_1[1]
+local b = _binding_1[2]
+local direct = keep(p)[2]
+local grouped = (stored())[2]
+local _optional = stored
+if _optional ~= nil then
+	_optional = _optional()[2]
+end
+local optional = _optional
+return nil
+"
+`;
+
+exports[`packs unpacked returns only when the index crosses an optional chain boundary 1`] = `
+"local function read()
+	return unpack(values[1])
+end
+local a, b = read()
+local direct = (select(2, read()))
+local grouped = (select(2, read()))
+local _optional = read
+if _optional ~= nil then
+	_optional = (select(2, _optional()))
+end
+local optional = _optional
+local _result = read
+if _result ~= nil then
+	_result = { _result() }
+end
+local boundary = _result[2]
+return nil
+"
+`;
+
+exports[`preserves ambiguous tuple access for overloaded and nullable functions 1`] = `
+"local overloaded = make()
+local function maybe(raw)
+	if not raw then
+		return nil
+	end
+	return 7, 8
+end
+local function fail()
+	error("unavailable")
+end
+local value = (overloaded())[2]
+local nullable = (select(2, maybe(true)))
+local never = (select(2, fail()))
+return nil
+"
+`;
+
 exports[`preserves the existing convention for calls with ambiguous returns 1`] = `
 "local function pair()
 	return 7, 8

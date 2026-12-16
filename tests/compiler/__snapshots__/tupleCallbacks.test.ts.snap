@@ -1,0 +1,92 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures multiple results at the callback assignment 1`] = `
+"local function read(key)
+	return unpack(pairs[key])
+end
+-- ▼ ReadonlyArray.map ▼
+local _newValue = table.create(#keys)
+for _k, _v in keys do
+	_newValue[_k] = { read(_v, _k - 1, keys) }
+end
+-- ▲ ReadonlyArray.map ▲
+local rows = _newValue
+local _arg0 = function(key)
+	return read(key)
+end
+-- ▼ ReadonlyArray.mapFiltered ▼
+local _newValue_1 = {}
+for _k, _v in keys do
+	table.insert(_newValue_1, { _arg0(_v, _k - 1, keys) })
+end
+-- ▲ ReadonlyArray.mapFiltered ▲
+local filtered = _newValue_1
+local _arg0_1 = function(prev, key)
+	return unpack(pairs[key])
+end
+-- ▼ ReadonlyArray.reduce ▼
+local _result = pair
+for _i = 1, #keys do
+	_result = { _arg0_1(_result, keys[_i], _i - 1, keys) }
+end
+-- ▲ ReadonlyArray.reduce ▲
+local reduced = _result
+return {
+	rows = rows,
+	filtered = filtered,
+	reduced = reduced,
+}
+"
+`;
+
+exports[`keeps stored tables and missing entries in a single value 1`] = `
+"local function keep(value)
+	return value
+end
+local function read()
+	return unpack(pairs[1])
+end
+consume(keep(pair))
+consume({ read() })
+local _arg0 = function()
+	return keep(pair)
+end
+-- ▼ ReadonlyArray.map ▼
+local _newValue = table.create(#keys)
+for _k, _v in keys do
+	_newValue[_k] = _arg0(_v, _k - 1, keys)
+end
+-- ▲ ReadonlyArray.map ▲
+local rows = _newValue
+local _arg0_1 = function(key)
+	return pairs[key]
+end
+-- ▼ ReadonlyArray.mapFiltered ▼
+local _newValue_1 = {}
+local _length = 0
+for _k, _v in keys do
+	local _result = _arg0_1(_v, _k - 1, keys)
+	if _result ~= nil then
+		_length += 1
+		_newValue_1[_length] = _result
+	end
+end
+-- ▲ ReadonlyArray.mapFiltered ▲
+local filtered = _newValue_1
+local _arg0_2 = function(prev)
+	return keep(prev)
+end
+-- ▼ ReadonlyArray.reduce ▼
+local _result = pair
+for _i = 1, #keys do
+	_result = _arg0_2(_result, keys[_i], _i - 1, keys)
+end
+-- ▲ ReadonlyArray.reduce ▲
+local reduced = _result
+return {
+	rows = rows,
+	filtered = filtered,
+	reduced = reduced,
+}
+"
+`;

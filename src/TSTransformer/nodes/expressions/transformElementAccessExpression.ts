@@ -4,8 +4,6 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
-import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
-import { STORED_VALUE_MACROS } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
@@ -14,50 +12,12 @@ import { createStringIndexExpression } from "TSTransformer/util/createStringInde
 import { tryMarkBuiltinMember } from "TSTransformer/util/evaluation/builtins";
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
+import { getMultiReturnCall, getTupleCallKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import { offset } from "TSTransformer/util/offset";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
-import {
-	getFirstDefinedSymbol,
-	isDefinitelyType,
-	isLuaTupleType,
-	isMixedStringType,
-	isStringType,
-} from "TSTransformer/util/types";
+import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
-
-// a LuaTuple signature alone can hide a generic call returning a stored table
-function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
-	const call = skipDownwards(receiver);
-	if (!ts.isCallExpression(call) || !isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(call))) {
-		return false;
-	}
-
-	const declaration = state.typeChecker.getSymbolAtLocation(skipDownwards(call.expression))?.valueDeclaration;
-	const fn =
-		declaration && ts.isVariableDeclaration(declaration) && ts.isVarConst(declaration)
-			? declaration.initializer
-			: declaration;
-	if (!fn || !(ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || !fn.body) {
-		return false;
-	}
-
-	function returnsTuple(expression: ts.Expression) {
-		const value = skipDownwards(expression);
-		return ts.isCallExpression(value) && isTupleMacro(state, value);
-	}
-
-	return ts.isBlock(fn.body)
-		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
-		: returnsTuple(fn.body);
-}
-
-function returnsStoredValue(state: TransformState, call: ts.CallExpression) {
-	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));
-	const { macroManager } = state.services;
-	const macro = symbol && (macroManager.getCallMacro(symbol) ?? macroManager.getPropertyCallMacro(symbol));
-	return macro && STORED_VALUE_MACROS.has(macro);
-}
 
 export function transformElementAccessExpressionInner(
 	state: TransformState,
@@ -93,16 +53,9 @@ export function transformElementAccessExpressionInner(
 		return luau.none();
 	}
 
-	// Luau parentheses truncate multiple returns before select or capture
-	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
-	// an asserted optional call has historically supplied a single value to the index
-	const assertedChain = ts.isNonNullChain(node.expression);
-	const tupleCall =
-		!assertedChain &&
-		luau.isCall(inner) &&
-		(inner === expression ? isLuaTupleType(state)(receiverType) : returnsTupleValues(state, node.expression));
+	const tupleCall = getMultiReturnCall(state, node.expression, expression);
 	if (tupleCall) {
-		expression = inner;
+		expression = tupleCall;
 	}
 
 	// select(index, call()) evaluates the index before the call
@@ -116,10 +69,10 @@ export function transformElementAccessExpressionInner(
 		const receiver = skipDownwards(node.expression);
 		if (
 			tupleCall ||
-			(!assertedChain &&
-				ts.isCallExpression(receiver) &&
+			(ts.isCallExpression(receiver) &&
+				!ts.isNonNullChain(node.expression) &&
 				isLuaTupleType(state)(receiverType) &&
-				!returnsStoredValue(state, receiver))
+				getTupleCallKind(state, receiver) === TupleCallKind.Unknown)
 		) {
 			expression = luau.array([expression]);
 		}

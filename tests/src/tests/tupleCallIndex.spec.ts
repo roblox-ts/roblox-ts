@@ -1,3 +1,5 @@
+import { read as lookup } from "../helpers/util/tupleCallbacks";
+
 export = () => {
 	it("should index all returns of a parenthesized call", () => {
 		function pair(): LuaTuple<[number, number]> {
@@ -12,6 +14,148 @@ export = () => {
 		expect(first).to.equal(7);
 		expect(second).to.equal(8);
 		expect(i).to.equal(2);
+	});
+
+	it("should select unpacked returns from imported and typed functions", () => {
+		type Pair = LuaTuple<[number, number]>;
+		const pair = [7, 8] as Pair;
+		const read: () => Pair = () => identity(pair);
+
+		// prettier-ignore
+		const [first, second] = (lookup());
+		expect(first).to.equal(7);
+		expect(second).to.equal(8);
+		let assigned = 0;
+		// prettier-ignore
+		[, assigned] = (read());
+		expect(assigned).to.equal(8);
+
+		const alias: () => Pair = lookup;
+		// prettier-ignore
+		expect((alias())[1]).to.equal(8);
+		expect(lookup()[1]).to.equal(8);
+		// prettier-ignore
+		expect(((lookup()))[1]).to.equal(8);
+		// prettier-ignore
+		expect((read())[1]).to.equal(8);
+		expect(read?.()![1]).to.equal(8);
+		// prettier-ignore
+		expect((lookup?.()!)[1]).to.equal(8);
+
+		function combine(...args: number[]) {
+			return args[0] * 10 + args[1];
+		}
+		expect(combine(...read())).to.equal(78);
+	});
+
+	it("should keep a table element and nil slots in unpacked returns", () => {
+		const item = [7];
+		const one = [item] as LuaTuple<[number[]]>;
+		const values = [undefined, item, undefined] as LuaTuple<[undefined, number[], undefined]>;
+		function single() {
+			return one;
+		}
+		function read() {
+			return values;
+		}
+
+		// prettier-ignore
+		expect((single())[0]).to.equal(item);
+		// prettier-ignore
+		expect((read())[0]).to.equal(undefined);
+		expect(read?.()![1]).to.equal(item);
+		// prettier-ignore
+		expect((read())[2]).to.equal(undefined);
+	});
+
+	it("should index a stored generic result once even when the index needs a capture", () => {
+		type Pair = LuaTuple<[number, number]>;
+		const pair = [7, 8] as Pair;
+		let index = 0;
+		function keep<T>(value: T) {
+			index = 1;
+			return value;
+		}
+		function capture<T>(value: T) {
+			return () => value;
+		}
+		const read: () => Pair = capture(pair);
+
+		// prettier-ignore
+		expect((keep(pair))[index++]).to.equal(8);
+		expect(index).to.equal(2);
+		expect(keep(pair)[1]).to.equal(8);
+		expect(capture(pair)()[1]).to.equal(8);
+		expect(read()[1]).to.equal(8);
+		const [a, b] = keep(pair);
+		expect(a).to.equal(7);
+		expect(b).to.equal(8);
+		let assigned = 0;
+		[, assigned] = read();
+		expect(assigned).to.equal(8);
+		expect(read?.()![1]).to.equal(8);
+		// prettier-ignore
+		expect((read?.()!)[1]).to.equal(8);
+	});
+
+	it("should keep side effects in an asserted optional chain", () => {
+		let trace = "";
+		const lookupPair = new Map([[1, [7, 8] as LuaTuple<[number, number]>]]);
+		function read() {
+			trace += "r";
+			return lookupPair.get(1)!;
+		}
+		function key() {
+			trace += "k";
+			return 1;
+		}
+
+		const box = { get: () => lookupPair.get(1)! };
+		expect(box.get?.()![0]).to.equal(7);
+		expect(box.get?.()![1]).to.equal(8);
+		expect(read?.()![key()]).to.equal(8);
+		expect(trace).to.equal("rk");
+		function absent(callback?: typeof read) {
+			return callback?.()![key()];
+		}
+		expect(absent()).to.equal(undefined);
+		expect(trace).to.equal("rk");
+	});
+
+	it("should preserve stored results when an optional callback can change", () => {
+		type Pair = LuaTuple<[number, number]>;
+		function capture<T>(value: T) {
+			return () => value;
+		}
+		const stored = capture([7, 8] as Pair);
+		function choose(raw: boolean) {
+			const read: () => Pair = raw ? lookup : stored;
+			let index = 1;
+			return read?.()![index++];
+		}
+
+		expect(choose(false)).to.equal(8);
+
+		function invoke(fn: typeof lookup) {
+			// prettier-ignore
+			return (fn())[1];
+		}
+		expect(invoke(stored)).to.equal(8);
+		const box = { read: () => $tuple(7, 8) as Pair, other: lookup };
+		function call(key: "read" | "other") {
+			return box[key]()[1];
+		}
+		expect(call("read")).to.equal(8);
+		box.read = stored;
+		expect(box.read?.()![1]).to.equal(8);
+
+		let mutable = { read: () => $tuple(7, 8) as Pair };
+		mutable = { read: stored };
+		expect(mutable.read?.()![1]).to.equal(8);
+
+		let read: () => Pair = lookup;
+		read = stored;
+		expect(read?.()![1]).to.equal(8);
 	});
 
 	it("should evaluate a tuple call before its index", () => {

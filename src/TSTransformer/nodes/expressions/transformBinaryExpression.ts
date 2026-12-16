@@ -23,16 +23,10 @@ import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexa
 import { createBinaryFromOperator } from "TSTransformer/util/createBinaryFromOperator";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { getAssignableValue } from "TSTransformer/util/getAssignableValue";
+import { getMultiReturnCall } from "TSTransformer/util/getTupleCallKind";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
-import {
-	isDefinitelyType,
-	isLuaTupleType,
-	isNumberType,
-	isPossiblyType,
-	isRobloxType,
-	isStringType,
-} from "TSTransformer/util/types";
+import { isDefinitelyType, isNumberType, isPossiblyType, isRobloxType, isStringType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
@@ -123,12 +117,9 @@ export function transformBinaryExpression(state: TransformState, prereqs: Prereq
 				return rightExp;
 			}
 
-			if (
-				luau.isCall(rightExp) &&
-				isLuaTupleType(state)(state.getType(node.right)) &&
-				!arrayLikeExpressionContainsSpread(node.left)
-			) {
-				transformOptimizedArrayAssignmentPattern(state, prereqs, node.left, rightExp);
+			const tupleCall = getMultiReturnCall(state, node.right, rightExp);
+			if (tupleCall && !arrayLikeExpressionContainsSpread(node.left)) {
+				transformOptimizedArrayAssignmentPattern(state, prereqs, node.left, tupleCall);
 				if (!isUsedAsStatement(node)) {
 					DiagnosticService.addDiagnostic(errors.noLuaTupleDestructureAssignmentExpression(node));
 				}

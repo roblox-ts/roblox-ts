@@ -2,8 +2,10 @@ import luau from "@roblox-ts/luau-ast";
 import { assert } from "Shared/util/assert";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { TransformState } from "TSTransformer/classes/TransformState";
-import { MacroList, PropertyCallMacro } from "TSTransformer/macros/types";
+import { CALL_MACROS } from "TSTransformer/macros/callMacros";
+import { CallMacro, MacroList, PropertyCallMacro } from "TSTransformer/macros/types";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
+import { getCallbackReturnKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { offset } from "TSTransformer/util/offset";
 import {
@@ -13,6 +15,7 @@ import {
 	isStringType,
 	isUndefinedType,
 } from "TSTransformer/util/types";
+import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 function makeMathMethod(operator: luau.BinaryOperator): PropertyCallMacro {
@@ -255,6 +258,8 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const callbackId = convertToIndexableExpression(args[0]);
 		const keyId = luau.tempId("k");
 		const valueId = luau.tempId("v");
+		const call = luau.call(callbackId, [valueId, offset(keyId, -1), expression]);
+		const kind = getCallbackReturnKind(state, node.arguments[0]);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.ForStatement, {
 				ids: luau.list.make(keyId, valueId),
@@ -266,7 +271,7 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 							index: keyId,
 						}),
 						operator: "=",
-						right: luau.call(callbackId, [valueId, offset(keyId, -1), expression]),
+						right: kind === TupleCallKind.Multiple ? luau.array([call]) : call,
 					}),
 				),
 			}),
@@ -278,39 +283,53 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 	mapFiltered: (state, prereqs, node, expression, args) => {
 		const newValueId = prereqs.pushToVar(luau.array(), "newValue");
 		const callbackId = convertToIndexableExpression(args[0]);
-		const lengthId = prereqs.pushToVar(luau.number(0), "length");
 		const keyId = luau.tempId("k");
 		const valueId = luau.tempId("v");
-		const resultId = luau.tempId("result");
+		const call = luau.call(callbackId, [valueId, offset(keyId, -1), expression]);
+
+		let statements: luau.List<luau.Statement>;
+		if (getCallbackReturnKind(state, node.arguments[0]) === TupleCallKind.Multiple) {
+			// the tuple table is always present, even when its first element is nil
+			statements = luau.list.make(
+				luau.create(luau.SyntaxKind.CallStatement, {
+					expression: luau.call(luau.globals.table.insert, [newValueId, luau.array([call])]),
+				}),
+			);
+		} else {
+			const lengthId = prereqs.pushToVar(luau.number(0), "length");
+			const resultId = luau.tempId("result");
+			statements = luau.list.make<luau.Statement>(
+				luau.create(luau.SyntaxKind.VariableDeclaration, {
+					left: resultId,
+					right: call,
+				}),
+				luau.create(luau.SyntaxKind.IfStatement, {
+					condition: luau.binary(resultId, "~=", luau.nil()),
+					statements: luau.list.make(
+						luau.create(luau.SyntaxKind.Assignment, {
+							left: lengthId,
+							operator: "+=",
+							right: luau.number(1),
+						}),
+						luau.create(luau.SyntaxKind.Assignment, {
+							left: luau.create(luau.SyntaxKind.ComputedIndexExpression, {
+								expression: newValueId,
+								index: lengthId,
+							}),
+							operator: "=",
+							right: resultId,
+						}),
+					),
+					elseBody: luau.list.make(),
+				}),
+			);
+		}
+
 		prereqs.push(
 			luau.create(luau.SyntaxKind.ForStatement, {
 				ids: luau.list.make(keyId, valueId),
 				expression,
-				statements: luau.list.make<luau.Statement>(
-					luau.create(luau.SyntaxKind.VariableDeclaration, {
-						left: resultId,
-						right: luau.call(callbackId, [valueId, offset(keyId, -1), expression]),
-					}),
-					luau.create(luau.SyntaxKind.IfStatement, {
-						condition: luau.binary(resultId, "~=", luau.nil()),
-						statements: luau.list.make(
-							luau.create(luau.SyntaxKind.Assignment, {
-								left: lengthId,
-								operator: "+=",
-								right: luau.number(1),
-							}),
-							luau.create(luau.SyntaxKind.Assignment, {
-								left: luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-									expression: newValueId,
-									index: lengthId,
-								}),
-								operator: "=",
-								right: resultId,
-							}),
-						),
-						elseBody: luau.list.make(),
-					}),
-				),
+				statements,
 			}),
 		);
 
@@ -464,6 +483,16 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const callbackId = convertToIndexableExpression(args[0]);
 
 		const iteratorId = luau.tempId("i");
+		const call = luau.call(callbackId, [
+			resultId,
+			luau.create(luau.SyntaxKind.ComputedIndexExpression, {
+				expression: convertToIndexableExpression(expression),
+				index: iteratorId,
+			}),
+			offset(iteratorId, -1),
+			expression,
+		]);
+		const kind = getCallbackReturnKind(state, node.arguments[0]);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.NumericForStatement, {
 				id: iteratorId,
@@ -474,21 +503,14 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 					luau.create(luau.SyntaxKind.Assignment, {
 						left: resultId,
 						operator: "=",
-						right: luau.call(callbackId, [
-							resultId,
-							luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-								expression: convertToIndexableExpression(expression),
-								index: iteratorId,
-							}),
-							offset(iteratorId, -1),
-							expression,
-						]),
+						right: kind === TupleCallKind.Multiple ? luau.array([call]) : call,
 					}),
 				),
 			}),
 		);
 
-		return resultId;
+		// retain the previous final capture when the reducer convention is unknown
+		return kind === TupleCallKind.Unknown ? wrapReturnIfLuaTuple(state, node, resultId) : resultId;
 	},
 
 	find: (state, prereqs, node, expression, args) => {
@@ -923,4 +945,19 @@ for (const [className, macroList] of Object.entries(PROPERTY_CALL_MACROS)) {
 	for (const [methodName, macro] of Object.entries(macroList)) {
 		macroList[methodName] = wrapComments(`${className}.${methodName}`, macro);
 	}
+}
+
+// use the wrapped macros so lookups compare the same function identities
+const STORED_PROPERTY_CALL_MACROS = [
+	PROPERTY_CALL_MACROS.ReadonlyMap.get,
+	PROPERTY_CALL_MACROS.ReadonlyArray.find,
+	PROPERTY_CALL_MACROS.ReadonlyArray.reduce,
+	PROPERTY_CALL_MACROS.Array.pop,
+	PROPERTY_CALL_MACROS.Array.shift,
+	PROPERTY_CALL_MACROS.Array.remove,
+	PROPERTY_CALL_MACROS.Array.unorderedRemove,
+];
+
+export function isStoredValueMacro(macro: CallMacro | PropertyCallMacro) {
+	return macro === CALL_MACROS.identity || STORED_PROPERTY_CALL_MACROS.includes(macro);
 }
