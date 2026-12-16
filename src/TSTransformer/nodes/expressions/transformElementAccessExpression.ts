@@ -3,6 +3,7 @@ import { errors } from "Shared/diagnostics";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
+import { PROPERTY_CALL_MACROS } from "TSTransformer/macros/propertyCallMacros";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
@@ -15,7 +16,13 @@ import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from 
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
 import { offset } from "TSTransformer/util/offset";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
-import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
+import {
+	getFirstDefinedSymbol,
+	isDefinitelyType,
+	isLuaTupleType,
+	isMixedStringType,
+	isStringType,
+} from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
@@ -43,6 +50,12 @@ function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
 	return ts.isBlock(fn.body)
 		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
 		: returnsTuple(fn.body);
+}
+
+function isArrayRemoval(state: TransformState, call: ts.CallExpression) {
+	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));
+	const macro = symbol && state.services.macroManager.getPropertyCallMacro(symbol);
+	return macro === PROPERTY_CALL_MACROS.Array.shift || macro === PROPERTY_CALL_MACROS.Array.remove;
 }
 
 export function transformElementAccessExpressionInner(
@@ -96,11 +109,14 @@ export function transformElementAccessExpressionInner(
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
-		// narrowing a nullable call does not turn its stored result into multiple returns
+		// keep ambiguous calls boxed, but table.remove returns a single stored value
 		const receiver = skipDownwards(node.expression);
 		if (
 			tupleCall ||
-			(ts.isCallExpression(receiver) && isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(receiver)))
+			(luau.isCall(inner) &&
+				ts.isCallExpression(receiver) &&
+				isLuaTupleType(state)(receiverType) &&
+				!isArrayRemoval(state, receiver))
 		) {
 			expression = luau.array([expression]);
 		}

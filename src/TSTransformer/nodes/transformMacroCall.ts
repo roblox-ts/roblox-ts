@@ -64,6 +64,5 @@ export function transformMacroCall(
 			args.filter(arg => !luau.isNone(arg)),
 		),
 	);
-	// only calls can return multiple values; stored tuples from collection macros are already one value
-	return luau.isCall(result) ? wrapReturnIfLuaTuple(state, node, result) : result;
+	return wrapReturnIfLuaTuple(state, node, result);
 }

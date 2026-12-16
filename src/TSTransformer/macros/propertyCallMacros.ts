@@ -7,6 +7,7 @@ import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexa
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { offset } from "TSTransformer/util/offset";
 import {
+	getTypeArguments,
 	isDefinitelyType,
 	isLuaTupleType,
 	isNumberType,
@@ -483,13 +484,17 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 			offset(iteratorId, -1),
 			expression,
 		]);
-		// use the callback contract before optional-chain or assertion narrowing on the reduce result
-		const signature = state.typeChecker.getResolvedSignature(node);
-		assert(signature);
-		const callbackType = state.typeChecker.getTypeOfSymbolAtLocation(signature.parameters[0], node);
-		const callbackSignature = callbackType.getCallSignatures()[0];
-		assert(callbackSignature);
-		if (isLuaTupleType(state)(state.typeChecker.getReturnTypeOfSignature(callbackSignature))) {
+
+		// a tuple-returning callback can supply multiple values even when the accumulator allows undefined
+		const first = node.arguments[0];
+		const callbackType = ts.isSpreadElement(first)
+			? getTypeArguments(state, state.getType(first.expression))[0]
+			: state.getType(first);
+		const callbacks = callbackType.getCallSignatures();
+		// overloaded callbacks have no single return type, so use the resolved accumulator type
+		const resultType =
+			callbacks.length === 1 ? callbacks[0].getReturnType() : state.typeChecker.getTypeAtLocation(node);
+		if (isLuaTupleType(state)(resultType)) {
 			callbackResult = luau.array([callbackResult]);
 		}
 
