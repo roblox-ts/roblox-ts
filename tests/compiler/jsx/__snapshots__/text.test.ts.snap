@@ -1,5 +1,27 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`preserves quoted JSX attributes and TypeScript escapes inside braces 1`] = `
+"local multiline = React.createElement("text", {
+	label = "\\x0aA\\x0d\\x0a  B\\\\n\\"'",
+})
+local single = React.createElement("text", {
+	label = '\\'"\\\\path',
+})
+local plain = React.createElement("text", {
+	label = "A B",
+})
+local expression = React.createElement("text", {
+	label = "A\\nB\\u{0041}",
+})
+return {
+	multiline = multiline,
+	single = single,
+	plain = plain,
+	expression = expression,
+}
+"
+`;
+
 exports[`quotes decoded JSX text without changing backslashes or control characters 1`] = `
 "local value = React.createElement("text", nil, "\\"'\\\\path\\x001\\x09\\x0a\\x0d\\x7f\\x1f")
 return {
