@@ -15,7 +15,7 @@ declare namespace createElement {
 		type Element = RenderedElement;
 
 		interface IntrinsicElements {
-			text: { "custom:value"?: number };
+			text: { "custom:value"?: number; label?: string };
 			"custom:text": {};
 		}
 	}
@@ -42,6 +42,17 @@ export = () => {
 		const element = <text custom:value={42} />;
 
 		expect((element.props as { "custom:value": number })["custom:value"]).to.equal(42);
+	});
+
+	it("should preserve whitespace and literal backslashes in quoted JSX attributes", () => {
+		// prettier-ignore
+		const multiline = <text label="
+A
+  B\n&quot;&apos;&#13;&#10;" />;
+		const expression = <text label={"A\nB&amp;"} />;
+
+		expect((multiline.props as { label: string }).label).to.equal("\nA\n  B\\n\"'\r\n");
+		expect((expression.props as { label: string }).label).to.equal("A\nB&amp;");
 	});
 
 	it("should decode JSX text entities and preserve literal backslashes", () => {
