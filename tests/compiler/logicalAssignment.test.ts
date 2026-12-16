@@ -29,6 +29,17 @@ it("captures only the mutable key of a stable coalescing assignment target", () 
 	expect(output).toMatchSnapshot();
 });
 
+it("captures a for initializer key only when the assignment can rebind it", () => {
+	const output = createTestProject().compileSource(`
+		const target: Record<string, boolean | undefined> = {};
+		for (let key = "a", first = (target[key] ??= true), second = (target[key] &&= ((key = "b"), false));;) {
+			break;
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("keeps stable logical assignment targets inline", () => {
 	const output = createTestProject().compileSource(`
 		declare function rhs(): boolean;

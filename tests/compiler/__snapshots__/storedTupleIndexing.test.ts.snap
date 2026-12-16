@@ -1,0 +1,19 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures stored LuaTuples only when the key can reassign them 1`] = `
+"local tuple = { pair(8) }
+local function key()
+	tuple = { pair(9) }
+	return 1
+end
+local function plainKey()
+	return 1
+end
+local saved = tuple
+local plain = tuple[plainKey() + 1]
+local _exp = tuple
+local original = _exp[key() + 1]
+local stable = saved[key() + 1]
+return nil
+"
+`;

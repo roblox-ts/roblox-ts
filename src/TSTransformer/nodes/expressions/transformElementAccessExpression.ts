@@ -4,6 +4,8 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
+import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
+import { STORED_VALUE_MACROS } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
@@ -13,10 +15,49 @@ import { tryMarkBuiltinMember } from "TSTransformer/util/evaluation/builtins";
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
 import { offset } from "TSTransformer/util/offset";
-import { skipUpwards } from "TSTransformer/util/traversal";
-import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
+import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
+import {
+	getFirstDefinedSymbol,
+	isDefinitelyType,
+	isLuaTupleType,
+	isMixedStringType,
+	isStringType,
+} from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
+
+// a LuaTuple signature alone can hide a generic call returning a stored table
+function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
+	const call = skipDownwards(receiver);
+	if (!ts.isCallExpression(call) || !isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(call))) {
+		return false;
+	}
+
+	const declaration = state.typeChecker.getSymbolAtLocation(skipDownwards(call.expression))?.valueDeclaration;
+	const fn =
+		declaration && ts.isVariableDeclaration(declaration) && ts.isVarConst(declaration)
+			? declaration.initializer
+			: declaration;
+	if (!fn || !(ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || !fn.body) {
+		return false;
+	}
+
+	function returnsTuple(expression: ts.Expression) {
+		const value = skipDownwards(expression);
+		return ts.isCallExpression(value) && isTupleMacro(state, value);
+	}
+
+	return ts.isBlock(fn.body)
+		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
+		: returnsTuple(fn.body);
+}
+
+function returnsStoredValue(state: TransformState, call: ts.CallExpression) {
+	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));
+	const { macroManager } = state.services;
+	const macro = symbol && (macroManager.getCallMacro(symbol) ?? macroManager.getPropertyCallMacro(symbol));
+	return macro && STORED_VALUE_MACROS.has(macro);
+}
 
 export function transformElementAccessExpressionInner(
 	state: TransformState,
@@ -53,14 +94,30 @@ export function transformElementAccessExpressionInner(
 		return luau.none();
 	}
 
-	if (
-		!effectsCommute(
-			getEffects(expression),
-			joinEffects(getEffects(indexPrereqs.statements), isLateRead(expression) ? getEffects(index) : NO_EFFECTS),
-		)
-	) {
-		// hack because wrapReturnIfLuaTuple will not wrap this, but now we need to!
-		if (isLuaTupleType(state)(receiverType)) {
+	// Luau parentheses truncate multiple returns before select or capture
+	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
+	const tupleCall =
+		luau.isCall(inner) &&
+		(inner === expression ? isLuaTupleType(state)(receiverType) : returnsTupleValues(state, node.expression));
+	if (tupleCall) {
+		expression = inner;
+	}
+
+	// select(index, call()) evaluates the index before the call
+	const indexRunsFirst = tupleCall || isLateRead(expression);
+	const capture = !effectsCommute(
+		getEffects(expression),
+		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
+	);
+	if (capture) {
+		// stored tuples are already tables, but ambiguous calls still use the existing capture convention
+		const receiver = skipDownwards(node.expression);
+		if (
+			tupleCall ||
+			(ts.isCallExpression(receiver) &&
+				isLuaTupleType(state)(receiverType) &&
+				!returnsStoredValue(state, receiver))
+		) {
 			expression = luau.array([expression]);
 		}
 
@@ -68,8 +125,7 @@ export function transformElementAccessExpressionInner(
 	}
 	prereqs.pushList(indexPrereqs.statements);
 
-	// LuaTuple<T> checks
-	if (luau.isCall(expression) && isLuaTupleType(state)(receiverType)) {
+	if (tupleCall && !capture) {
 		// wrap in select() if it isn't the first value
 		if (!luau.isNumberLiteral(index) || Number(index.value.replace(/_/g, "")) !== 0) {
 			expression = luau.call(luau.globals.select, [offset(index, 1), expression]);

@@ -57,6 +57,42 @@ export = () => {
 		expect(second[0]).to.equal(2);
 	});
 
+	it("should keep the original receiver when a callback rebinds a for initializer variable", () => {
+		const first = [0];
+		const second = [2];
+
+		for (
+			let ref = first,
+				rhs = () => {
+					ref = second;
+					return 5;
+				},
+				result = (ref[0] ||= rhs());
+			;
+		) {
+			expect(result).to.equal(5);
+			expect(ref).to.equal(second);
+			break;
+		}
+
+		expect(first[0]).to.equal(5);
+		expect(second[0]).to.equal(2);
+	});
+
+	it("should keep the original key when a for initializer reassigns it", () => {
+		const target: Record<string, number | undefined> = { second: 2 };
+
+		for (let key = "first", initial = (target[key] ??= 1), result = (target[key] &&= ((key = "second"), 5)); ;) {
+			expect(initial).to.equal(1);
+			expect(result).to.equal(5);
+			expect(key).to.equal("second");
+			break;
+		}
+
+		expect(target.first).to.equal(5);
+		expect(target.second).to.equal(2);
+	});
+
 	it("should keep the receiver and key across coalescing assignment prerequisites", () => {
 		const first: Record<string, number | undefined> = {};
 		const second = { other: 2 };
