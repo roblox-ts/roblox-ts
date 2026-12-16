@@ -14,10 +14,12 @@ import { transformPropertyAccessExpressionInner } from "TSTransformer/nodes/expr
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { canDiscard, getEffects } from "TSTransformer/util/evaluation/effects";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { getFirstDefinedSymbol } from "TSTransformer/util/types";
+import { wrapExpressionStatement } from "TSTransformer/util/wrapExpressionStatement";
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
@@ -307,12 +309,9 @@ function transformOptionalChainInner(
 					right: newValue,
 				}),
 			);
-		} else if (luau.isCall(newValue)) {
-			branchPrereqs.push(
-				luau.create(luau.SyntaxKind.CallStatement, {
-					expression: newValue,
-				}),
-			);
+		} else if (!canDiscard(getEffects(newValue))) {
+			// a macro can leave effects inside a non-call expression
+			branchPrereqs.pushList(wrapExpressionStatement(newValue));
 		}
 
 		receiverPrereqs.push(createNilCheck(tempId, branchPrereqs.statements));

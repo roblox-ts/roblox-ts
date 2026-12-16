@@ -248,6 +248,30 @@ return nil
 "
 `;
 
+exports[`macro emit optional discarded macro results 1`] = `
+"local i = 0
+local _result = xs
+if _result ~= nil then
+	local _ = table.find(_result, bump()) ~= nil
+end
+local _result_1 = xs
+if _result_1 ~= nil then
+	local _original = i
+	i += 1
+	local _ = (table.find(_result_1, _original, bump() + 1) or 0) - 1
+end
+local _result_2 = value
+if _result_2 ~= nil then
+	local _ = _result_2 // divisors[bump()]
+end
+local _result_3 = value
+if _result_3 ~= nil then
+	i += 1
+end
+return nil
+"
+`;
+
 exports[`macro emit optional join separator 1`] = `
 "local result = table.concat(array, if separator == nil then ", " else separator)
 return nil
