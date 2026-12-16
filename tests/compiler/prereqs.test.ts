@@ -42,6 +42,21 @@ it.each([
 		print(read(true), read(false));`,
 	],
 	[
+		"for-of assignment targets with callback and literal keys",
+		`let dest = [0];
+		function write(slot: () => number, second: number[]) {
+			for (dest[slot()] of [1, 2]) { dest = second; }
+			for (dest[0] of [1, 2]) { dest = second; }
+		}`,
+	],
+	[
+		"for-of range bounds and assignment targets",
+		`const bounds = [2];
+		const dest = [0, 0];
+		let index = 0;
+		for (dest[index++] of $range(1, bounds.pop()!)) {}`,
+	],
+	[
 		"loop condition and increment prerequisites with continue",
 		`const values = [1, 2, 3];
 		let checks = 0;

@@ -36,7 +36,6 @@ import ts from "typescript";
 
 type LoopBuilder = (
 	state: TransformState,
-	prereqs: Prereqs,
 	statements: luau.List<luau.Statement>,
 	initializer: ts.ForInitializer,
 	exp: luau.Expression,
@@ -45,45 +44,37 @@ type LoopBuilder = (
 function makeForLoopBuilder(
 	callback: (
 		state: TransformState,
-		prereqs: Prereqs,
 		initializer: ts.ForInitializer,
 		exp: luau.Expression,
 		ids: luau.List<luau.AnyIdentifier>,
 		initializers: luau.List<luau.Statement>,
 	) => luau.Expression,
 ): LoopBuilder {
-	return (state, prereqs, statements, name, exp) => {
+	return (state, statements, name, exp) => {
 		const ids = luau.list.make<luau.AnyIdentifier>();
 		const initializers = luau.list.make<luau.Statement>();
-		const expression = callback(state, prereqs, name, exp, ids, initializers);
+		const expression = callback(state, name, exp, ids, initializers);
 		luau.list.unshiftList(statements, initializers);
 		return luau.list.make(luau.create(luau.SyntaxKind.ForStatement, { ids, expression, statements }));
 	};
 }
 
-function transformForInitializerExpressionDirect(
+function transformForInitializerExpression(
 	state: TransformState,
-	prereqs: Prereqs,
 	initializer: ts.Expression,
 	initializers: luau.List<luau.Statement>,
 	value: luau.Expression,
 ) {
+	const prereqs = new Prereqs();
 	if (ts.isArrayLiteralExpression(initializer)) {
-		const bindingPrereqs = new Prereqs();
-		const parentId = bindingPrereqs.pushToVar(value, "binding");
-		transformArrayAssignmentPattern(state, bindingPrereqs, initializer, parentId);
-		luau.list.pushList(initializers, bindingPrereqs.statements);
-		return parentId;
+		const parentId = prereqs.pushToVarIfNonId(value, "binding");
+		transformArrayAssignmentPattern(state, prereqs, initializer, parentId);
 	} else if (ts.isObjectLiteralExpression(initializer)) {
-		const bindingPrereqs = new Prereqs();
-		const parentId = bindingPrereqs.pushToVar(value, "binding");
-		transformObjectAssignmentPattern(state, bindingPrereqs, initializer, parentId);
-		luau.list.pushList(initializers, bindingPrereqs.statements);
-		return parentId;
+		const parentId = prereqs.pushToVarIfNonId(value, "binding");
+		transformObjectAssignmentPattern(state, prereqs, initializer, parentId);
 	} else {
 		const expression = transformWritableExpression(state, prereqs, initializer, false);
-		luau.list.push(
-			initializers,
+		prereqs.push(
 			luau.create(luau.SyntaxKind.Assignment, {
 				left: expression,
 				operator: "=",
@@ -91,51 +82,32 @@ function transformForInitializerExpressionDirect(
 			}),
 		);
 	}
+	luau.list.pushList(initializers, prereqs.statements);
 }
 
 function transformForInitializer(
 	state: TransformState,
-	prereqs: Prereqs,
 	initializer: ts.ForInitializer,
 	initializers: luau.List<luau.Statement>,
 ) {
 	if (ts.isVariableDeclarationList(initializer)) {
 		return transformBindingName(state, initializer.declarations[0].name, initializers);
-	} else if (ts.isArrayLiteralExpression(initializer)) {
-		const parentId = luau.tempId("binding");
-		const bindingPrereqs = new Prereqs();
-		transformArrayAssignmentPattern(state, bindingPrereqs, initializer, parentId);
-		luau.list.pushList(initializers, bindingPrereqs.statements);
-		return parentId;
-	} else if (ts.isObjectLiteralExpression(initializer)) {
-		const parentId = luau.tempId("binding");
-		const bindingPrereqs = new Prereqs();
-		transformObjectAssignmentPattern(state, bindingPrereqs, initializer, parentId);
-		luau.list.pushList(initializers, bindingPrereqs.statements);
-		return parentId;
-	} else {
-		const valueId = luau.tempId("v");
-		const expression = transformWritableExpression(state, prereqs, initializer, false);
-		luau.list.push(
-			initializers,
-			luau.create(luau.SyntaxKind.Assignment, {
-				left: expression,
-				operator: "=",
-				right: valueId,
-			}),
-		);
-		return valueId;
 	}
+
+	const isPattern = ts.isArrayLiteralExpression(initializer) || ts.isObjectLiteralExpression(initializer);
+	const valueId = luau.tempId(isPattern ? "binding" : "v");
+	transformForInitializerExpression(state, initializer, initializers, valueId);
+	return valueId;
 }
 
-const buildArrayLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
+const buildArrayLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
 	luau.list.push(ids, luau.tempId());
-	luau.list.push(ids, transformForInitializer(state, prereqs, initializer, initializers));
+	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
 	return exp;
 });
 
-const buildSetLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, transformForInitializer(state, prereqs, initializer, initializers));
+const buildSetLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
+	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
 	return exp;
 });
 
@@ -211,7 +183,7 @@ function transformInLineArrayAssignmentPattern(
 	luau.list.pushList(initializers, bindingPrereqs.statements);
 }
 
-const buildMapLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
+const buildMapLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
 	// TEST
 	if (ts.isVariableDeclarationList(initializer)) {
 		const name = initializer.declarations[0].name;
@@ -234,35 +206,27 @@ const buildMapLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initialize
 		luau.list.push(
 			initializers,
 			luau.create(luau.SyntaxKind.VariableDeclaration, {
-				left: transformForInitializer(state, prereqs, initializer, bindingList),
+				left: transformForInitializer(state, initializer, bindingList),
 				right: luau.array([keyId, valueId]),
 			}),
 		);
 		luau.list.pushList(initializers, bindingList);
 	} else {
-		transformForInitializerExpressionDirect(
-			state,
-			prereqs,
-			initializer,
-			initializers,
-			luau.array([keyId, valueId]),
-		);
+		transformForInitializerExpression(state, initializer, initializers, luau.array([keyId, valueId]));
 	}
 
 	return exp;
 });
 
-const buildStringLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, transformForInitializer(state, prereqs, initializer, initializers));
+const buildStringLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
+	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
 	return luau.call(luau.globals.string.gmatch, [exp, luau.globals.utf8.charpattern]);
 });
 
-const buildIterableFunctionLoop: LoopBuilder = makeForLoopBuilder(
-	(state, prereqs, initializer, exp, ids, initializers) => {
-		luau.list.push(ids, transformForInitializer(state, prereqs, initializer, initializers));
-		return exp;
-	},
-);
+const buildIterableFunctionLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
+	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
+	return exp;
+});
 
 function makeIterableFunctionLuaTupleShorthand(
 	state: TransformState,
@@ -282,7 +246,7 @@ function makeIterableFunctionLuaTupleShorthand(
 }
 
 const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
-	type => (state, prereqs, statements, initializer, exp) => {
+	type => (state, statements, initializer, exp) => {
 		if (ts.isVariableDeclarationList(initializer)) {
 			// for (const [a, b] of iter())
 			const name = initializer.declarations[0].name;
@@ -323,11 +287,12 @@ const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
 				iteratorReturnIds.push(luau.tempId(name));
 			}
 		} else {
+			const prereqs = new Prereqs();
 			const iterFuncId = prereqs.pushToVar(exp, valueToIdStr(exp) || "iterFunc");
 			const loopStatements = luau.list.make<luau.Statement>();
 
 			const initializerStatements = luau.list.make<luau.Statement>();
-			const valueId = transformForInitializer(state, prereqs, initializer, initializerStatements);
+			const valueId = transformForInitializer(state, initializer, initializerStatements);
 
 			luau.list.push(
 				loopStatements,
@@ -358,19 +323,20 @@ const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
 
 			luau.list.pushList(loopStatements, statements);
 
-			return luau.list.make(
+			prereqs.push(
 				luau.create(luau.SyntaxKind.WhileStatement, {
 					condition: luau.bool(true),
 					statements: loopStatements,
 				}),
 			);
+			return prereqs.statements;
 		}
 
 		const bindingInitializers = luau.list.make<luau.Statement>();
-		const tupleId = transformForInitializer(state, prereqs, initializer, bindingInitializers);
+		const tupleId = transformForInitializer(state, initializer, bindingInitializers);
 		luau.list.unshiftList(statements, bindingInitializers);
 
-		const builder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
+		const builder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
 			for (const id of iteratorReturnIds) {
 				luau.list.push(ids, id);
 			}
@@ -385,10 +351,10 @@ const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
 			return exp;
 		});
 
-		return builder(state, prereqs, statements, initializer, exp);
+		return builder(state, statements, initializer, exp);
 	};
 
-const buildGeneratorLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, initializer, exp, ids, initializers) => {
+const buildGeneratorLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
 	const loopId = luau.tempId("result");
 	luau.list.push(ids, loopId);
 
@@ -406,19 +372,13 @@ const buildGeneratorLoop: LoopBuilder = makeForLoopBuilder((state, prereqs, init
 		luau.list.push(
 			initializers,
 			luau.create(luau.SyntaxKind.VariableDeclaration, {
-				left: transformForInitializer(state, prereqs, initializer, bindingList),
+				left: transformForInitializer(state, initializer, bindingList),
 				right: luau.property(loopId, "value"),
 			}),
 		);
 		luau.list.pushList(initializers, bindingList);
 	} else {
-		transformForInitializerExpressionDirect(
-			state,
-			prereqs,
-			initializer,
-			initializers,
-			luau.property(loopId, "value"),
-		);
+		transformForInitializerExpression(state, initializer, initializers, luau.property(loopId, "value"));
 	}
 
 	return luau.property(convertToIndexableExpression(exp), "next");
@@ -469,9 +429,7 @@ export function transformForOfRangeMacro(
 	const result = luau.list.make<luau.Statement>();
 
 	const statements = luau.list.make<luau.Statement>();
-	const initializerPrereqs = new Prereqs();
-	const id = transformForInitializer(state, initializerPrereqs, node.initializer, statements);
-	luau.list.pushList(result, initializerPrereqs.statements);
+	const id = transformForInitializer(state, node.initializer, statements);
 
 	const rangePrereqs = new Prereqs();
 	const [start, end, step] = ensureTransformOrder(state, rangePrereqs, macroCall.arguments);
@@ -526,13 +484,7 @@ export function transformForOfStatement(state: TransformState, node: ts.ForOfSta
 	const statements = transformStatementList(state, node.statement, getStatements(node.statement));
 
 	const loopBuilder = getLoopBuilder(state, node.expression, expType);
-	const loopPrereqs = new Prereqs();
-	const loopStatements = loopBuilder(state, loopPrereqs, statements, node.initializer, exp);
-
-	const result = luau.list.make<luau.Statement>();
-	luau.list.pushList(result, loopPrereqs.statements);
-	luau.list.pushList(result, expPrereqs.statements);
-	luau.list.pushList(result, loopStatements);
-
-	return result;
+	const loopStatements = loopBuilder(state, statements, node.initializer, exp);
+	expPrereqs.pushList(loopStatements);
+	return expPrereqs.statements;
 }
