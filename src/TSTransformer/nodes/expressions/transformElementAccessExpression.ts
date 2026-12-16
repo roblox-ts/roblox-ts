@@ -96,8 +96,8 @@ export function transformElementAccessExpressionInner(
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
-		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
-		if (tupleCall || isLuaTupleType(state)(receiverType)) {
+		// stored tuples are already tables, but ambiguous calls still use the existing capture convention
+		if (tupleCall || (ts.isCallExpression(skipDownwards(node.expression)) && isLuaTupleType(state)(receiverType))) {
 			expression = luau.array([expression]);
 		}
 
