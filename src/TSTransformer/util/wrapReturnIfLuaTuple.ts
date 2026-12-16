@@ -6,7 +6,11 @@ import { skipUpwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
 
-function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression) {
+function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
+	if (!luau.isCall(exp)) {
+		return true;
+	}
+
 	const child = skipUpwards(node);
 	const parent = child.parent;
 
@@ -60,11 +64,9 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression) {
 }
 
 export function wrapReturnIfLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
-	// collection macros that already produced a stored tuple need no extra table
 	if (
-		luau.isCall(exp) &&
 		isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node))) &&
-		shouldWrapLuaTuple(state, node)
+		shouldWrapLuaTuple(state, node, exp)
 	) {
 		return luau.array([exp]);
 	}

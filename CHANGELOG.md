@@ -42,7 +42,6 @@
 - Fixed `for...of` loops dropping variadic elements from `IterableFunction<LuaTuple<T>>` ([#3044][3044])
 - Fixed tuple iterator loops and array spreads continuing after the first return value is `undefined` ([#3064][3064])
 - Fixed stored `LuaTuple` values being wrapped again by collection methods and missing entries becoming empty tables ([#3101][3101])
-- Fixed `Array.reduce()` losing tuple values between callback invocations ([#3101][3101])
 - Fixed callbacks whose generic `this` type resolves to `void` emitting an unnecessary `self` parameter ([#3078][3078])
 - Fixed direct and optional calls shifting arguments when a function expects a `this` receiver ([#3082][3082])
 - Fixed async functions continuing to run after cancellation ([#2957][2957])

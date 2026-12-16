@@ -35,15 +35,6 @@ it("preserves scalar table removal results through indexing and destructuring", 
 	expect(output).toMatchSnapshot();
 });
 
-it("stores all reducer return values in the accumulator", () => {
-	const output = createTestProject().compileSource(`
-		declare const values: Array<LuaTuple<[number, string]>>;
-		export function reduce() { return values.reduce(previous => previous); }
-	`);
-
-	expect(output).toMatchSnapshot();
-});
-
 it("wraps native string macro tuples only when required", () => {
 	const output = createTestProject().compileSource(`
 		export const stored = "abc".find("b");

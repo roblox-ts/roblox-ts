@@ -3,9 +3,9 @@ import { errors } from "Shared/diagnostics";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
-import { PROPERTY_CALL_MACROS } from "TSTransformer/macros/propertyCallMacros";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
+import { STORED_VALUE_MACROS } from "TSTransformer/nodes/transformMacroCall";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
@@ -52,10 +52,11 @@ function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
 		: returnsTuple(fn.body);
 }
 
-function isArrayRemoval(state: TransformState, call: ts.CallExpression) {
+function returnsStoredValue(state: TransformState, call: ts.CallExpression) {
 	const symbol = getFirstDefinedSymbol(state, state.getType(call.expression));
-	const macro = symbol && state.services.macroManager.getPropertyCallMacro(symbol);
-	return macro === PROPERTY_CALL_MACROS.Array.shift || macro === PROPERTY_CALL_MACROS.Array.remove;
+	const { macroManager } = state.services;
+	const macro = symbol && (macroManager.getCallMacro(symbol) ?? macroManager.getPropertyCallMacro(symbol));
+	return macro && STORED_VALUE_MACROS.has(macro);
 }
 
 export function transformElementAccessExpressionInner(
@@ -109,14 +110,13 @@ export function transformElementAccessExpressionInner(
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
-		// keep ambiguous calls boxed, but table.remove returns a single stored value
+		// stored tuples are already tables, but ambiguous calls still use the existing capture convention
 		const receiver = skipDownwards(node.expression);
 		if (
 			tupleCall ||
-			(luau.isCall(inner) &&
-				ts.isCallExpression(receiver) &&
+			(ts.isCallExpression(receiver) &&
 				isLuaTupleType(state)(receiverType) &&
-				!isArrayRemoval(state, receiver))
+				!returnsStoredValue(state, receiver))
 		) {
 			expression = luau.array([expression]);
 		}

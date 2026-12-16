@@ -7,9 +7,7 @@ import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexa
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { offset } from "TSTransformer/util/offset";
 import {
-	getTypeArguments,
 	isDefinitelyType,
-	isLuaTupleType,
 	isNumberType,
 	isPossiblyType,
 	isStringType,
@@ -45,15 +43,6 @@ function makeStringCallback(strCallback: luau.PropertyAccessExpression): Propert
 	return (state, prereqs, node, expression, args) => {
 		return luau.call(strCallback, [expression, ...args]);
 	};
-}
-
-function callArrayRemove(state: TransformState, node: ts.CallExpression, args: Array<luau.Expression>) {
-	const result = luau.call(luau.globals.table.remove, args);
-	// collection methods return one stored table, even when its type is LuaTuple
-	if (!isUsedAsStatement(node) && isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node)))) {
-		return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: result });
-	}
-	return result;
 }
 
 const STRING_CALLBACKS: MacroList<PropertyCallMacro> = {
@@ -475,29 +464,6 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const callbackId = convertToIndexableExpression(args[0]);
 
 		const iteratorId = luau.tempId("i");
-		let callbackResult: luau.Expression = luau.call(callbackId, [
-			resultId,
-			luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-				expression: convertToIndexableExpression(expression),
-				index: iteratorId,
-			}),
-			offset(iteratorId, -1),
-			expression,
-		]);
-
-		// a tuple-returning callback can supply multiple values even when the accumulator allows undefined
-		const first = node.arguments[0];
-		const callbackType = ts.isSpreadElement(first)
-			? getTypeArguments(state, state.getType(first.expression))[0]
-			: state.getType(first);
-		const callbacks = callbackType.getCallSignatures();
-		// overloaded callbacks have no single return type, so use the resolved accumulator type
-		const resultType =
-			callbacks.length === 1 ? callbacks[0].getReturnType() : state.typeChecker.getTypeAtLocation(node);
-		if (isLuaTupleType(state)(resultType)) {
-			callbackResult = luau.array([callbackResult]);
-		}
-
 		prereqs.push(
 			luau.create(luau.SyntaxKind.NumericForStatement, {
 				id: iteratorId,
@@ -508,7 +474,15 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 					luau.create(luau.SyntaxKind.Assignment, {
 						left: resultId,
 						operator: "=",
-						right: callbackResult,
+						right: luau.call(callbackId, [
+							resultId,
+							luau.create(luau.SyntaxKind.ComputedIndexExpression, {
+								expression: convertToIndexableExpression(expression),
+								index: iteratorId,
+							}),
+							offset(iteratorId, -1),
+							expression,
+						]),
 					}),
 				),
 			}),
@@ -634,7 +608,7 @@ const ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		return returnValueIsUsed ? retValue! : luau.none();
 	},
 
-	shift: (state, prereqs, node, expression) => callArrayRemove(state, node, [expression, luau.number(1)]),
+	shift: (state, prereqs, node, expression) => luau.call(luau.globals.table.remove, [expression, luau.number(1)]),
 
 	unshift: (state, prereqs, node, expression, args) => {
 		for (let i = args.length - 1; i >= 0; i--) {
@@ -653,7 +627,8 @@ const ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		return luau.call(luau.globals.table.insert, [expression, offset(args[0], 1), args[1]]);
 	},
 
-	remove: (state, prereqs, node, expression, args) => callArrayRemove(state, node, [expression, offset(args[0], 1)]),
+	remove: (state, prereqs, node, expression, args) =>
+		luau.call(luau.globals.table.remove, [expression, offset(args[0], 1)]),
 
 	unorderedRemove: (state, prereqs, node, expression, args) => {
 		const indexExp = prereqs.pushToVarIfComplex(offset(args[0], 1), "index");

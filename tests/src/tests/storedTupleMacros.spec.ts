@@ -28,6 +28,9 @@ export = () => {
 		expect(values.pop()).to.equal(tuple);
 		expect(values.pop()).to.equal(undefined);
 		expect(values.find(() => true)).to.equal(undefined);
+		values.push(tuple);
+		expect(values.unorderedRemove(0)).to.equal(tuple);
+		expect(values.unorderedRemove(0)).to.equal(undefined);
 		expect(identity(tuple)).to.equal(tuple);
 	});
 
@@ -120,75 +123,6 @@ export = () => {
 		check([tuple, tuple, tuple, tuple], tuple);
 		check([], undefined);
 		check(undefined, undefined);
-	});
-
-	it("should retain tuple accumulators between reducer callbacks", () => {
-		const singleton = [7] as LuaTuple<[number]>;
-		const singletonResult = [0].reduce(() => singleton, singleton);
-		expect(singletonResult[0]).to.equal(7);
-
-		const initial = [0, "initial"] as LuaTuple<[number, string]>;
-		const result = [1, 2].reduce((previous, value) => {
-			return $tuple(previous[0] + value, `${previous[1]}:${value}`);
-		}, initial);
-		expect(result[0]).to.equal(3);
-		expect(result[1]).to.equal("initial:1:2");
-
-		const withoutInitial = [initial, initial].reduce(previous => {
-			return $tuple(previous[0] + 1, "reduced");
-		});
-		expect(withoutInitial[0]).to.equal(1);
-		expect(withoutInitial[1]).to.equal("reduced");
-
-		const args = [(previous: typeof initial) => previous, initial] as const;
-		const spread = [1, 2].reduce(...args);
-		expect(spread[1]).to.equal("initial");
-	});
-
-	it("should distinguish tuple returns from stored values in optional accumulators", () => {
-		type Pair = LuaTuple<[number, number]>;
-		const pair = [1, 2] as Pair;
-		const stored = [1, 2].reduce<Pair | undefined>((previous, n) => (n === 1 ? pair : previous), undefined);
-		expect(stored).to.equal(pair);
-
-		const result = [1].reduce<Pair | undefined>(() => $tuple(3, 4), undefined);
-		expect(result?.[1]).to.equal(4);
-	});
-
-	it("should use the accumulator type for overloaded reducers", () => {
-		type Pair = LuaTuple<[number, number]>;
-		function step(value: Pair): Pair;
-		function step(value: number): number;
-		function step(value: number | Pair) {
-			if (typeIs(value, "number")) {
-				return value + 1;
-			}
-			return $tuple(value[0] + 1, value[1]);
-		}
-
-		const pair = [1, 2] as Pair;
-		expect([1, 2].reduce(step, 0)).to.equal(2);
-		const result = [pair, pair].reduce(step);
-		expect(result[0]).to.equal(2);
-		expect(result[1]).to.equal(2);
-	});
-
-	it("should preserve untouched tuple accumulators and forward reduced tuples", () => {
-		const tuple = [5, "five"] as LuaTuple<[number, string]>;
-		expect(new Array<number>().reduce(() => tuple, tuple)).to.equal(tuple);
-		expect([tuple].reduce(() => tuple)).to.equal(tuple);
-
-		function keep<T>(value: T) {
-			return value;
-		}
-		expect([tuple, tuple].reduce(keep)).to.equal(tuple);
-
-		function reduce() {
-			return [0].reduce(() => tuple, tuple);
-		}
-		const [first, second] = reduce();
-		expect(first).to.equal(5);
-		expect(second).to.equal("five");
 	});
 
 	it("should retain multiple return values from string macros", () => {
