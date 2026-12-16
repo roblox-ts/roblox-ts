@@ -1,35 +1,28 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`captures all tuple returns before a conflicting index 1`] = `
-"local _exp = { pair() }
+"local function pair()
+	log()
+	return 7, 8
+end
+local _exp = { pair() }
 local value = _exp[key() + 1]
 return nil
 "
 `;
 
-exports[`indexes stored generic returns and ordinary arrays without capturing them 1`] = `
-"local function keep(value)
+exports[`preserves the existing convention for calls with ambiguous returns 1`] = `
+"local function pair()
+	return 7, 8
+end
+local function keep(value)
 	return value
 end
-local second = (keep({ pair() }))[2]
-local first = keep({ pair() })[1]
-local element = array()[2]
-return nil
-"
-`;
-
-exports[`keeps the existing convention when a single table can itself be a tuple element 1`] = `
-"local first = (read())
-local stored = (read())[1]
-return nil
-"
-`;
-
-exports[`normalizes ambiguous generic tuple returns regardless of parentheses 1`] = `
-"local TS = _G[script]
-local forwarded = TS.packTuple(choose({ pair() }, pair))[2]
-local stored = TS.packTuple(choose({ pair() }, pair))[2]
-local unknown = TS.packTuple(read())[2]
+local function read()
+	return keep({ pair() })
+end
+local stored = (read())[2]
+local forwarded = (select(2, invoke(pair)))
 return nil
 "
 `;

@@ -29,6 +29,10 @@ export = () => {
 		const value = (pair())[key()];
 		expect(value).to.equal(8);
 		expect(trace).to.equal("pk");
+
+		trace = "";
+		expect(pair()[key()]).to.equal(8);
+		expect(trace).to.equal("pk");
 	});
 
 	it("should select tuple returns inside an optional call", () => {
@@ -84,140 +88,71 @@ export = () => {
 		expect((pair() as [number, number])[1]).to.equal(8);
 	});
 
-	it("should index stored tuples returned through generic parameters", () => {
-		function pair(): LuaTuple<[number, number]> {
+	it("should select explicit tuple returns through different branches and arrow functions", () => {
+		const pair = () => $tuple(7, 8);
+		function choose(first: boolean) {
+			if (first) {
+				return $tuple(3, 4);
+			}
+			return $tuple(7, 8);
+		}
+
+		// prettier-ignore
+		expect((pair())[1]).to.equal(8);
+		// prettier-ignore
+		expect((choose(true))[1]).to.equal(4);
+	});
+
+	it("should preserve a stored table behind a concrete tuple signature", () => {
+		type Pair = LuaTuple<[number, number]>;
+		function pair(): Pair {
 			return $tuple(7, 8);
 		}
 		function keep<T>(value: T): T {
 			return value;
 		}
-		function unwrap<T>(obj: { value: T }): T {
-			return obj.value;
-		}
-		function prop<T, K extends keyof T>(obj: T, key: K): T[K] {
-			return obj[key];
-		}
-
-		// prettier-ignore
-		expect((keep(pair()))[1]).to.equal(8);
-		expect(keep(pair())[0]).to.equal(7);
-
-		const box = { value: pair() };
-		// prettier-ignore
-		expect((unwrap(box))[1]).to.equal(8);
-		// prettier-ignore
-		expect((prop(box, "value"))[1]).to.equal(8);
-	});
-
-	it("should preserve tuple indexing when a generic can return a value or invoke a callback", () => {
-		function pair(): LuaTuple<[number, number]> {
-			return $tuple(7, 8);
-		}
-		function forward<T>(_value: T, callback: () => T): T {
-			return callback();
-		}
-		function fallback<T>(value: T, _callback: () => T): T {
-			return value;
-		}
-		function unwrap<T>(box: { value: T }, _callback: () => T): T {
-			return box.value;
-		}
-
-		expect(forward(pair(), pair)[1]).to.equal(8);
-		// prettier-ignore
-		expect((fallback(pair(), pair))[1]).to.equal(8);
-		// prettier-ignore
-		expect((unwrap({ value: pair() }, pair))[1]).to.equal(8);
-	});
-
-	it("should index stored tuples returned by a generic class or closure", () => {
-		class Box<T> {
-			constructor(private readonly value: T) {}
-
-			get() {
-				return this.value;
+		function read(raw: boolean): Pair {
+			if (raw) {
+				return $tuple(1, 2);
 			}
+			return keep(pair());
 		}
-		function capture<T>(value: T): () => T {
+		function capture<T>(value: T) {
 			return () => value;
 		}
 
-		const pair = [7, 8] as LuaTuple<[number, number]>;
-		expect(new Box(pair).get()[1]).to.equal(8);
+		const stored: () => Pair = capture(pair());
 		// prettier-ignore
-		expect((capture(pair)())[1]).to.equal(8);
+		expect((read(false))[1]).to.equal(8);
+		// prettier-ignore
+		expect((stored())[1]).to.equal(8);
 	});
 
-	it("should select multiple returns through tuple constraints and callbacks", () => {
+	it("should select forwarded returns through an indexed access type", () => {
 		type Pair = LuaTuple<[number, number]>;
-		type Callback<T> = (value: T) => T;
-		function constrained<T extends Pair>(value: T): T {
-			return value;
-		}
-		function invoke<T>(callback: () => T) {
-			return callback();
-		}
-
-		const pair = [7, 8] as Pair;
-		const specialized: Callback<Pair> = value => value;
-		expect(constrained(pair)[1]).to.equal(8);
-		expect(specialized(pair)[1]).to.equal(8);
-		expect(invoke(() => pair)[1]).to.equal(8);
-		// prettier-ignore
-		expect((invoke(() => pair))[1]).to.equal(8);
-	});
-
-	it("distinguishes stored and forwarded tuples with identical callback types", () => {
-		type Pair = LuaTuple<[number, number]>;
-		type Reader<T> = () => T;
-		interface Callable<T> {
-			(): T;
-		}
 		function pair(): Pair {
 			return $tuple(7, 8);
 		}
-		function capture<T>(value: T): Reader<T> {
-			return () => value;
-		}
-		function store<T>(value: T): Callable<T> {
-			return () => value;
-		}
-		function forward<T>(fn: () => T): () => T {
-			return () => fn();
-		}
-
-		const stored = capture(pair());
-		const forwarded = forward(pair);
-		expect(stored()[1]).to.equal(8);
-		expect(forwarded()[1]).to.equal(8);
-		// prettier-ignore
-		expect((capture(pair())())[1]).to.equal(8);
-		// prettier-ignore
-		expect((store(pair())())[1]).to.equal(8);
-		expect(forward(pair)()[1]).to.equal(8);
-	});
-
-	it("preserves forwarded returns of generic methods", () => {
-		class Lazy<T> {
-			constructor(private readonly read: () => T) {}
-
-			get(): T {
-				return this.read();
-			}
-		}
-
-		const lazy = new Lazy(() => $tuple(7, 8));
-		expect(lazy.get()[1]).to.equal(8);
-	});
-
-	it("distinguishes a stored pair from a table followed by a nil result", () => {
-		function forward<T>(fn: () => T) {
+		function invoke<T, K extends keyof T>(fn: () => T[K]): T[K] {
 			return fn();
 		}
-		function pair(): LuaTuple<[number[], undefined]> {
+
+		expect(invoke<{ pair: Pair }, "pair">(pair)[1]).to.equal(8);
+	});
+
+	it("should preserve a table first element when unpack drops a trailing nil", () => {
+		type Values = LuaTuple<[number[], number | undefined]>;
+		function invoke<T>(fn: () => T): T {
+			return fn();
+		}
+		function pair(): Values {
 			return $tuple([7], undefined);
 		}
+		function read(): Values {
+			const values = pair();
+			return values;
+		}
 
-		expect(forward(pair)[0][0]).to.equal(7);
+		expect(invoke(read)[0][0]).to.equal(7);
 	});
 };

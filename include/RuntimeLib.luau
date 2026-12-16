@@ -114,14 +114,6 @@ function TS.import(context, module, ...)
 	return data
 end
 
--- an erased generic can return a stored tuple or forward multiple results
-function TS.packTuple(...)
-	if select("#", ...) == 1 and type((...)) == "table" then
-		return (...)
-	end
-	return { ... }
-end
-
 function TS.instanceof(obj, class)
 	-- custom Class.instanceof() check
 	if type(class) == "table" and type(class.instanceof) == "function" then

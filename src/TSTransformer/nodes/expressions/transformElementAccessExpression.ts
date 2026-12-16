@@ -1,10 +1,10 @@
 import luau from "@roblox-ts/luau-ast";
 import { errors } from "Shared/diagnostics";
-import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
+import { isTupleMacro } from "TSTransformer/nodes/statements/transformReturnStatement";
 import { transformOptionalChain } from "TSTransformer/nodes/transformOptionalChain";
 import { addIndexDiagnostics } from "TSTransformer/util/addIndexDiagnostics";
 import { addOneIfArrayType } from "TSTransformer/util/addOneIfArrayType";
@@ -19,52 +19,30 @@ import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } fro
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
-enum TupleReturnKind {
-	Stored,
-	Multiple,
-	Pack,
-	Preserve,
-}
-
-function getTupleReturnKind(state: TransformState, receiver: ts.Expression): TupleReturnKind {
+// a LuaTuple signature alone can hide a generic call returning a stored table
+function returnsTupleValues(state: TransformState, receiver: ts.Expression) {
 	const call = skipDownwards(receiver);
-	if (!ts.isCallExpression(call)) {
-		return TupleReturnKind.Stored;
+	if (!ts.isCallExpression(call) || !isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(call))) {
+		return false;
 	}
 
-	// assertions on the result do not change the callee's calling convention
-	const checker = state.typeChecker;
-	const isTuple = isLuaTupleType(state);
-	const type = checker.getNonNullableType(checker.getTypeAtLocation(call));
-	if (!isTuple(type)) {
-		return TupleReturnKind.Stored;
+	const declaration = state.typeChecker.getSymbolAtLocation(skipDownwards(call.expression))?.valueDeclaration;
+	const fn =
+		declaration && ts.isVariableDeclaration(declaration) && ts.isVarConst(declaration)
+			? declaration.initializer
+			: declaration;
+	if (!fn || !(ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || !fn.body) {
+		return false;
 	}
 
-	const signature = checker.getResolvedSignature(call);
-	assert(signature);
-	const original = signature.target ?? signature;
-	const result = checker.getNonOptionalType(original.getReturnType());
-	if (isTuple(result)) {
-		return TupleReturnKind.Multiple;
+	function returnsTuple(expression: ts.Expression) {
+		const value = skipDownwards(expression);
+		return ts.isCallExpression(value) && isTupleMacro(state, value);
 	}
 
-	// a generic identity receives its arguments as stored values
-	if (
-		result.isTypeParameter() &&
-		original.typeParameters?.includes(result) &&
-		original.parameters.length > 0 &&
-		original.parameters.every(param => checker.getTypeOfSymbol(param) === result)
-	) {
-		return TupleReturnKind.Stored;
-	}
-
-	if (!result.isTypeParameter() && !result.isUnion()) {
-		return TupleReturnKind.Stored;
-	}
-
-	// only a tuple requiring at least two results distinguishes a stored table by arity
-	const second = type.getProperty("1");
-	return second && !(second.flags & ts.SymbolFlags.Optional) ? TupleReturnKind.Pack : TupleReturnKind.Preserve;
+	return ts.isBlock(fn.body)
+		? !ts.forEachReturnStatement(fn.body, statement => !statement.expression || !returnsTuple(statement.expression))
+		: returnsTuple(fn.body);
 }
 
 export function transformElementAccessExpressionInner(
@@ -102,26 +80,24 @@ export function transformElementAccessExpressionInner(
 		return luau.none();
 	}
 
-	// source parentheses would truncate multiple returns before either capture or selection
+	// Luau parentheses truncate multiple returns before select or capture
 	const inner = luau.isParenthesizedExpression(expression) ? expression.expression : expression;
-	const kind = luau.isCall(inner) ? getTupleReturnKind(state, node.expression) : TupleReturnKind.Stored;
-	const isTupleCall =
-		kind === TupleReturnKind.Multiple || (kind === TupleReturnKind.Preserve && inner === expression);
-	if (kind === TupleReturnKind.Pack) {
-		expression = luau.call(state.TS(node, "packTuple"), [inner]);
-	} else if (isTupleCall) {
+	const tupleCall =
+		luau.isCall(inner) &&
+		(inner === expression ? isLuaTupleType(state)(receiverType) : returnsTupleValues(state, node.expression));
+	if (tupleCall) {
 		expression = inner;
 	}
 
 	// select(index, call()) evaluates the index before the call
-	const indexRunsFirst = isTupleCall || isLateRead(expression);
+	const indexRunsFirst = tupleCall || isLateRead(expression);
 	const capture = !effectsCommute(
 		getEffects(expression),
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
 		// wrapReturnIfLuaTuple leaves the call unpacked for direct indexing
-		if (isTupleCall || (kind !== TupleReturnKind.Pack && isLuaTupleType(state)(receiverType))) {
+		if (tupleCall || isLuaTupleType(state)(receiverType)) {
 			expression = luau.array([expression]);
 		}
 
@@ -129,7 +105,7 @@ export function transformElementAccessExpressionInner(
 	}
 	prereqs.pushList(indexPrereqs.statements);
 
-	if (isTupleCall && !capture) {
+	if (tupleCall && !capture) {
 		// wrap in select() if it isn't the first value
 		if (!luau.isNumberLiteral(index) || Number(index.value.replace(/_/g, "")) !== 0) {
 			expression = luau.call(luau.globals.select, [offset(index, 1), expression]);
