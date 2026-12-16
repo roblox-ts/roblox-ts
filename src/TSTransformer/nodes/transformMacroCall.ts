@@ -14,11 +14,12 @@ import { isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/u
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
-// these macros retrieve a value that is already stored as a single Luau value
+// these macros produce a single stored value, even for LuaTuple results
 export const STORED_VALUE_MACROS = new Set<CallMacro | PropertyCallMacro>([
 	CALL_MACROS.identity,
 	PROPERTY_CALL_MACROS.ReadonlyMap.get,
 	PROPERTY_CALL_MACROS.ReadonlyArray.find,
+	PROPERTY_CALL_MACROS.ReadonlyArray.reduce,
 	PROPERTY_CALL_MACROS.Array.pop,
 	PROPERTY_CALL_MACROS.Array.shift,
 	PROPERTY_CALL_MACROS.Array.remove,
