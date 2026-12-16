@@ -28,7 +28,7 @@ export function transformSpreadElement(state: TransformState, prereqs: Prereqs, 
 		const addIterableToArrayBuilder = getAddIterableToArrayBuilder(state, node.expression, type);
 		const arrayId = prereqs.pushToVar(luau.array(), "array");
 		const lengthId = prereqs.pushToVar(luau.number(0), "length");
-		prereqs.pushList(addIterableToArrayBuilder(prereqs, expression, arrayId, lengthId, 0, false));
+		prereqs.pushList(addIterableToArrayBuilder(prereqs, expression, arrayId, lengthId));
 		return luau.call(luau.globals.unpack, [arrayId]);
 	}
 }

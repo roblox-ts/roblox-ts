@@ -413,9 +413,17 @@ export = () => {
 	});
 
 	it("should preserve elements between array and tuple iterator spreads", () => {
-		const chunks = [...[["a"]], ["b"], ..."cd".gmatch(".")];
+		const chunks = [...[["a"]], ["b"], ..."cd".gmatch("."), ["e"]];
 
-		expect(chunks.map(chunk => chunk[0]).join("")).to.equal("abcd");
+		expect(chunks.map(chunk => chunk[0]).join("")).to.equal("abcde");
+	});
+
+	it("should count elements between spreads only once", () => {
+		const values = [0, ...new Set([1]), 2, ...new Set([3]), 4];
+		expect(values.join(",")).to.equal("0,1,2,3,4");
+
+		const mixed = [...[1], 2, ...[3], 4, ...new Set<number>(), ...[5], 6];
+		expect(mixed.join(",")).to.equal("1,2,3,4,5,6");
 	});
 
 	it("should allow spread 3", () => {
