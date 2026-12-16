@@ -15,7 +15,6 @@ export function transformPropertyAccessExpressionInner(
 	prereqs: Prereqs,
 	node: ts.PropertyAccessExpression,
 	expression: luau.Expression,
-	name: string,
 ) {
 	// a in a.b
 	validateNotAnyType(state, node.expression);
@@ -27,7 +26,7 @@ export function transformPropertyAccessExpressionInner(
 	if (ts.isDeleteExpression(skipUpwards(node).parent)) {
 		prereqs.push(
 			luau.create(luau.SyntaxKind.Assignment, {
-				left: luau.property(convertToIndexableExpression(expression), name),
+				left: luau.property(convertToIndexableExpression(expression), node.name.text),
 				operator: "=",
 				right: luau.nil(),
 			}),
@@ -35,7 +34,7 @@ export function transformPropertyAccessExpressionInner(
 		return luau.none();
 	}
 
-	const property = luau.property(convertToIndexableExpression(expression), name);
+	const property = luau.property(convertToIndexableExpression(expression), node.name.text);
 	tryMarkBuiltinMember(state, node, property);
 	return property;
 }

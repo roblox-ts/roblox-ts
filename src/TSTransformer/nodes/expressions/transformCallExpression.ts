@@ -51,7 +51,6 @@ export function transformCallExpressionInner(
 	prereqs: Prereqs,
 	node: ts.CallExpression,
 	expression: luau.Expression,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	if (ts.isImportCall(node)) {
 		return transformImportExpression(state, node);
@@ -72,13 +71,13 @@ export function transformCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, expression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, expression, node.arguments);
 		}
 	}
 
 	const argsPrereqs = new Prereqs();
-	const { args } = transformArguments(state, argsPrereqs, nodeArguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, nodeArguments);
+	const { args } = transformArguments(state, argsPrereqs, node.arguments);
+	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 
 	if (!effectsCommute(getEffects(expression), getEffects(argsPrereqs.statements))) {
 		expression = prereqs.pushToVar(expression, "fn");
@@ -164,8 +163,6 @@ export function transformPropertyCallExpressionInner(
 	node: ts.CallExpression,
 	expression: ts.PropertyAccessExpression,
 	baseExpression: luau.Expression,
-	name: string,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	// a in a.b()
 	validateNotAnyType(state, expression.expression);
@@ -183,11 +180,19 @@ export function transformPropertyCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getPropertyCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, baseExpression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, baseExpression, node.arguments);
 		}
 	}
 
-	const exp = createOrderedPropertyCall(state, prereqs, expression, baseExpression, name, expType, nodeArguments);
+	const exp = createOrderedPropertyCall(
+		state,
+		prereqs,
+		expression,
+		baseExpression,
+		expression.name.text,
+		expType,
+		node.arguments,
+	);
 	return wrapReturnIfLuaTuple(state, node, exp);
 }
 
@@ -225,7 +230,6 @@ export function transformElementCallExpressionInner(
 	node: ts.CallExpression,
 	expression: ts.ElementAccessExpression,
 	baseExpression: luau.Expression,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	// a in a[b]()
 	validateNotAnyType(state, expression.expression);
@@ -248,12 +252,12 @@ export function transformElementCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getPropertyCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, baseExpression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, baseExpression, node.arguments);
 		}
 	}
 
 	const { base, key } = transformElementCallAccess(state, prereqs, expression, baseExpression);
-	const exp = createOrderedPropertyCall(state, prereqs, expression, base, key, expType, nodeArguments);
+	const exp = createOrderedPropertyCall(state, prereqs, expression, base, key, expType, node.arguments);
 	return wrapReturnIfLuaTuple(state, node, exp);
 }
 
