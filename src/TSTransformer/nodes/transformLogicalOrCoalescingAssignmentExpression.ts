@@ -6,12 +6,17 @@ import { captureWritableAssignmentTarget, transformWritableExpression } from "TS
 import { createAssignmentExpression } from "TSTransformer/util/assignment";
 import { createTruthinessChecks } from "TSTransformer/util/createTruthinessChecks";
 import { getEffects, getIntrinsicEffects, joinEffects } from "TSTransformer/util/evaluation/effects";
-import { isConstantReference } from "TSTransformer/util/evaluation/facts";
+import { getBinding, isConstantReference } from "TSTransformer/util/evaluation/facts";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
 function canRebind(expression: luau.Expression) {
-	return luau.isIdentifier(expression) && !isConstantReference(expression);
+	// loop variables can use temporary identifiers, but only compiler-owned temporaries have numeric bindings
+	return (
+		luau.isAnyIdentifier(expression) &&
+		!isConstantReference(expression) &&
+		typeof getBinding(expression) !== "number"
+	);
 }
 
 export function transformLogicalOrCoalescingAssignmentExpression(
