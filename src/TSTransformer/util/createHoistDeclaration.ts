@@ -4,7 +4,7 @@ import { transformIdentifierDefined } from "TSTransformer/nodes/expressions/tran
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import ts from "typescript";
 
-export function createHoistDeclaration(state: TransformState, statement: ts.Statement | ts.CaseClause) {
+export function createHoistDeclaration(state: TransformState, statement: ts.Statement | ts.CaseOrDefaultClause) {
 	const hoists = state.hoistsByStatement.get(statement);
 	if (hoists && hoists.length > 0) {
 		hoists.forEach(validateIdentifier);

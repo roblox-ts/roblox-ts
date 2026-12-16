@@ -222,6 +222,139 @@ export = () => {
 		expect(classify(3)).to.equal("default");
 	});
 
+	it("should test cases after default before selecting default", () => {
+		let labelCalls = 0;
+		function label() {
+			labelCalls++;
+			return "c";
+		}
+		function middle(value: string) {
+			switch (value) {
+				case "a":
+					return 10;
+				default:
+					return 30;
+				case label():
+					return 20;
+			}
+		}
+
+		expect(middle("a")).to.equal(10);
+		expect(labelCalls).to.equal(0);
+		expect(middle("c")).to.equal(20);
+		expect(labelCalls).to.equal(1);
+		expect(middle("z")).to.equal(30);
+		expect(labelCalls).to.equal(2);
+	});
+
+	it("should fall through from default into the cases after it", () => {
+		function classify(value: string) {
+			const events = new Array<string>();
+			function label(name: string) {
+				events.push(`test ${name}`);
+				return name;
+			}
+			switch (value) {
+				case "a":
+					events.push("a");
+				default:
+					events.push("default");
+				case label("b"):
+					events.push("b");
+				case "c":
+					events.push("c");
+					break;
+				case "d":
+					events.push("d");
+			}
+
+			return events.join(",");
+		}
+
+		expect(classify("a")).to.equal("a,default,b,c");
+		expect(classify("b")).to.equal("test b,b,c");
+		expect(classify("c")).to.equal("test b,c");
+		expect(classify("d")).to.equal("test b,d");
+		expect(classify("missing")).to.equal("test b,default,b,c");
+	});
+
+	it("should test consecutive case expressions after default in order", () => {
+		const events = new Array<string>();
+		function label(name: string) {
+			events.push(name);
+			return name;
+		}
+		function classify(value: string) {
+			switch (value) {
+				default:
+					return "default";
+				case label("a"):
+				case label("b"):
+					return "ab";
+				case label("c"):
+					return "c";
+			}
+		}
+
+		expect(classify("a")).to.equal("ab");
+		expect(events.join(",")).to.equal("a");
+		events.clear();
+		expect(classify("b")).to.equal("ab");
+		expect(events.join(",")).to.equal("a,b");
+		events.clear();
+		expect(classify("missing")).to.equal("default");
+		expect(events.join(",")).to.equal("a,b,c");
+	});
+
+	it("should share declarations between default and the cases after it", () => {
+		function classify(value: string) {
+			let read: (() => string) | undefined;
+			switch (value) {
+				default:
+					let name: string | undefined = "default";
+					read = () => later;
+				case "a":
+					const later = `${name}!`;
+					return read ? read() : later;
+			}
+		}
+
+		expect(classify("missing")).to.equal("default!");
+	});
+
+	it("should compare the operand before default declarations that shadow it", () => {
+		function classify(value: string) {
+			const operand = value;
+			switch (operand) {
+				case "a":
+					return "a";
+				default:
+					let operand: string | undefined = "default";
+				case "b":
+					return operand;
+			}
+		}
+
+		expect(classify("a")).to.equal("a");
+		expect(classify("missing")).to.equal("default");
+	});
+
+	it("should fall through from an empty default into the case after it", () => {
+		function classify(value: string) {
+			switch (value) {
+				case "a":
+					return "a";
+				default:
+				case "b":
+					return "b";
+			}
+		}
+
+		expect(classify("a")).to.equal("a");
+		expect(classify("b")).to.equal("b");
+		expect(classify("missing")).to.equal("b");
+	});
+
 	it("should preserve the operand when a shared case declaration shadows it", () => {
 		function classify(value: string) {
 			switch (value) {

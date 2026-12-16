@@ -115,3 +115,54 @@ it("keeps the fallthrough flag when a case falls into another case", () => {
 	expect(output).toContain("_fallthrough");
 	expect(output).toMatchSnapshot();
 });
+
+it("tests cases after default before selecting default", () => {
+	const output = createTestProject().compileSource(`
+		function label() {
+			return "c";
+		}
+		export function middle(v: string) {
+			switch (v) {
+				case "a":
+					return 10;
+				default:
+					return 30;
+				case label():
+					return 20;
+			}
+		}
+	`);
+	expect(output).toMatchSnapshot();
+});
+
+it.each([
+	[
+		"default falls into a case",
+		`function handle(value: number) { switch (value) { default: print("default"); case 1: print("one"); break; } }`,
+	],
+	[
+		"a case after default falls into another case",
+		`function handle(value: number) { switch (value) { default: return; case 1: print("one"); case 2: print("two"); } }`,
+	],
+])("declares the fallthrough flag when %s", (_name, source) => {
+	const output = createTestProject().compileSource(source);
+	expect(output).toContain("local _fallthrough = false");
+	expect(output).toMatchSnapshot();
+});
+
+it("hoists declarations from default after the case comparisons", () => {
+	const output = createTestProject().compileSource(`
+		function handle(value: string) {
+			const operand = value;
+			switch (operand) {
+				case "a":
+					return "a";
+				default:
+					let operand: string | undefined = "default";
+				case "b":
+					return operand;
+			}
+		}
+	`);
+	expect(output).toMatchSnapshot();
+});

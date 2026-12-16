@@ -13,7 +13,7 @@ export function checkVariableHoist(state: TransformState, node: ts.Identifier, s
 	assert(statement);
 
 	const caseClause = statement.parent;
-	if (!ts.isCaseClause(caseClause)) {
+	if (!ts.isCaseOrDefaultClause(caseClause)) {
 		return;
 	}
 	const caseBlock = caseClause.parent;
