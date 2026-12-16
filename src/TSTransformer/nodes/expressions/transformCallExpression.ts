@@ -51,7 +51,6 @@ export function transformCallExpressionInner(
 	prereqs: Prereqs,
 	node: ts.CallExpression,
 	expression: luau.Expression,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	if (ts.isImportCall(node)) {
 		return transformImportExpression(state, node);
@@ -72,13 +71,13 @@ export function transformCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, expression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, expression, node.arguments);
 		}
 	}
 
 	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, nodeArguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, nodeArguments);
+	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
+	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 
 	if (!effectsCommute(getEffects(expression), getEffects(argsPrereqs.statements))) {
 		expression = prereqs.pushToVar(expression, "fn");
@@ -160,8 +159,6 @@ export function transformPropertyCallExpressionInner(
 	node: ts.CallExpression,
 	expression: ts.PropertyAccessExpression,
 	baseExpression: luau.Expression,
-	name: string,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	// a in a.b()
 	validateNotAnyType(state, expression.expression);
@@ -179,20 +176,20 @@ export function transformPropertyCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getPropertyCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, baseExpression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, baseExpression, node.arguments);
 		}
 	}
 
 	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, nodeArguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, nodeArguments);
+	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
+	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 
 	const exp = createOrderedPropertyCall(
 		state,
 		prereqs,
 		expression,
 		baseExpression,
-		name,
+		expression.name.text,
 		args,
 		argsPrereqs.statements,
 		isMethod(state, expression),
@@ -206,8 +203,6 @@ export function transformElementCallExpressionInner(
 	node: ts.CallExpression,
 	expression: ts.ElementAccessExpression,
 	baseExpression: luau.Expression,
-	argumentExpression: ts.Expression,
-	nodeArguments: ReadonlyArray<ts.Expression>,
 ) {
 	// a in a[b]()
 	validateNotAnyType(state, expression.expression);
@@ -230,12 +225,12 @@ export function transformElementCallExpressionInner(
 	if (symbol) {
 		const macro = state.services.macroManager.getPropertyCallMacro(symbol);
 		if (macro) {
-			return transformMacroCall(macro, state, prereqs, node, baseExpression, nodeArguments);
+			return transformMacroCall(macro, state, prereqs, node, baseExpression, node.arguments);
 		}
 	}
 
 	const keyPrereqs = new Prereqs();
-	const argumentExp = transformExpression(state, keyPrereqs, argumentExpression);
+	const argumentExp = transformExpression(state, keyPrereqs, expression.argumentExpression);
 	if (
 		!effectsCommute(
 			getEffects(baseExpression),
@@ -249,8 +244,8 @@ export function transformElementCallExpressionInner(
 	}
 	prereqs.pushList(keyPrereqs.statements);
 	const argsPrereqs = new Prereqs();
-	const args = ensureTransformOrder(state, argsPrereqs, nodeArguments);
-	fixVoidArgumentsForRobloxFunctions(state, expType, args, nodeArguments);
+	const args = ensureTransformOrder(state, argsPrereqs, node.arguments);
+	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 	const key = addOneIfArrayType(
 		state,
 		state.typeChecker.getNonOptionalType(state.getType(expression.expression)),
