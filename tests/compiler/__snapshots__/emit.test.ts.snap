@@ -8,6 +8,29 @@ return {
 "
 `;
 
+exports[`emits consecutive writes after mixed array and iterable spreads 1`] = `
+"local _array = {}
+local _length = #_array
+local _arrayLength = #array
+table.move(array, 1, _arrayLength, _length + 1, _array)
+_length += _arrayLength
+_array[_length + 1] = 1
+local _arrayLength_1 = #array
+table.move(array, 1, _arrayLength_1, _length + 2, _array)
+_length += _arrayLength_1
+_array[_length + 2] = 2
+_length += 2
+for _v in set do
+	_length += 1
+	_array[_length] = _v
+end
+_array[_length + 1] = 3
+table.move(array, 1, #array, _length + 2, _array)
+local values = _array
+return nil
+"
+`;
+
 exports[`formats JSDoc comments without delimiters or gutters 1`] = `
 "--[[
 	Adds two numbers.

@@ -10,6 +10,17 @@ it("emits a module export", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("emits consecutive writes after mixed array and iterable spreads", () => {
+	const project = createTestProject();
+	const output = project.compileSource(`
+		declare const array: number[];
+		declare const set: Set<number>;
+		const values = [...array, 1, ...array, 2, ...set, 3, ...array];
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("emits the compiler version header by default", () => {
 	const project = createTestProject(DEFAULT_PROJECT_OPTIONS);
 	const output = project.compileSource("print(1);");

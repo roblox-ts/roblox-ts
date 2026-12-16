@@ -119,11 +119,12 @@ function transformOptionalChainInner(
 	const optional = (callee ?? node).questionDotToken;
 	const optionalCall = callee && node.questionDotToken;
 	if (optional || optionalCall) {
+		// computed key prerequisites belong after the receiver check and before the call check
+		const receiverPrereqs = new Prereqs();
 		let isMethodCall = false;
 		let isSuperCall = false;
 		let selfParam: luau.TemporaryIdentifier | undefined;
 
-		const receiverPrereqs = new Prereqs();
 		if (callee) {
 			isMethodCall = isMethod(state, callee);
 			isSuperCall = ts.isSuperProperty(callee);
@@ -151,7 +152,6 @@ function transformOptionalChainInner(
 			}
 		}
 
-		// receiver initialization may need its own nil check before the optional call
 		tempId = createOrSetTempId(receiverPrereqs, tempId, baseExpression, chain[0].node);
 
 		const branchPrereqs = new Prereqs();

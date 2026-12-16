@@ -4,8 +4,9 @@ import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
-import { getAddIterableToArrayBuilder } from "TSTransformer/util/getAddIterableToArrayBuilder";
+import { addArray, getAddIterableToArrayBuilder } from "TSTransformer/util/getAddIterableToArrayBuilder";
 import { createArrayPointer, disableArrayInline } from "TSTransformer/util/pointer";
+import { isArrayType, isDefinitelyType } from "TSTransformer/util/types";
 import ts from "typescript";
 
 export function transformArrayLiteralExpression(
@@ -19,7 +20,7 @@ export function transformArrayLiteralExpression(
 
 	const ptr = createArrayPointer("array");
 	const lengthId = luau.tempId("length");
-	let amtElementsSinceUpdate = 0;
+	let pendingElements = 0;
 
 	// the array pointer becomes an identifier once, when inline construction ends
 	function initializeLengthId() {
@@ -29,7 +30,6 @@ export function transformArrayLiteralExpression(
 				right: luau.unary("#", ptr.value),
 			}),
 		);
-		amtElementsSinceUpdate = 0;
 	}
 
 	for (let i = 0; i < node.elements.length; i++) {
@@ -42,19 +42,27 @@ export function transformArrayLiteralExpression(
 			assert(luau.isAnyIdentifier(ptr.value));
 
 			const type = state.getType(element.expression);
-			const addIterableToArrayBuilder = getAddIterableToArrayBuilder(state, element.expression, type);
 			const spreadExp = transformExpression(state, prereqs, element.expression);
-			const shouldUpdateLengthId = i < node.elements.length - 1;
-			prereqs.pushList(
-				addIterableToArrayBuilder(
-					prereqs,
-					spreadExp,
-					ptr.value,
-					lengthId,
-					amtElementsSinceUpdate,
-					shouldUpdateLengthId,
-				),
-			);
+			if (isDefinitelyType(type, isArrayType(state))) {
+				// table.move includes the pending offset in its destination without consuming it
+				addArray(prereqs, spreadExp, ptr.value, lengthId, pendingElements, i < node.elements.length - 1);
+			} else {
+				const builder = getAddIterableToArrayBuilder(state, element.expression, type);
+				const loop = builder(prereqs, spreadExp, ptr.value, lengthId);
+
+				// fold pending elements into the length once, even for an empty iterable
+				if (pendingElements > 0) {
+					prereqs.push(
+						luau.create(luau.SyntaxKind.Assignment, {
+							left: lengthId,
+							operator: "+=",
+							right: luau.number(pendingElements),
+						}),
+					);
+					pendingElements = 0;
+				}
+				prereqs.pushList(loop);
+			}
 		} else {
 			const expressionPrereqs = new Prereqs();
 			const expression = transformExpression(state, expressionPrereqs, element);
@@ -70,14 +78,14 @@ export function transformArrayLiteralExpression(
 					luau.create(luau.SyntaxKind.Assignment, {
 						left: luau.create(luau.SyntaxKind.ComputedIndexExpression, {
 							expression: ptr.value,
-							index: luau.binary(lengthId, "+", luau.number(amtElementsSinceUpdate + 1)),
+							index: luau.binary(lengthId, "+", luau.number(pendingElements + 1)),
 						}),
 						operator: "=",
 						right: expression,
 					}),
 				);
+				pendingElements++;
 			}
-			amtElementsSinceUpdate++;
 		}
 	}
 
