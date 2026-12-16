@@ -1,0 +1,114 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures a for initializer key only when the assignment can rebind it 1`] = `
+"local target = {}
+do
+	local _keyCopy = "a"
+	local _value = target[_keyCopy]
+	if _value == nil then
+		_value = true
+		target[_keyCopy] = _value
+	end
+	local first = _value
+	local _index = _keyCopy
+	local _value_1 = target[_index]
+	if _value_1 then
+		_keyCopy = "b"
+		_value_1 = false
+		target[_index] = _value_1
+	end
+	local second = _value_1
+	local _key = _keyCopy
+	while true do
+		local key = _key
+		break
+	end
+end
+return nil
+"
+`;
+
+exports[`captures a logical assignment receiver before a rebinding call 1`] = `
+"local first = { 0 }
+local second = { 2 }
+local ref = first
+local i = 0
+local function rhs()
+	ref = second
+	return 5
+end
+local _original = i
+i += 1
+local _index = _original + 1
+local _exp = ref
+local _value = _exp[_index]
+if not (_value ~= 0 and _value == _value and _value) then
+	_exp[_index] = rhs()
+end
+local _exp_1 = ref
+local _value_1 = _exp_1[1]
+if _value_1 ~= 0 and _value_1 == _value_1 and _value_1 then
+	_value_1 = rhs()
+	_exp_1[1] = _value_1
+end
+local result = _value_1
+return nil
+"
+`;
+
+exports[`captures only the mutable key of a stable coalescing assignment target 1`] = `
+"local target = {}
+local key = "first"
+local function rhs()
+	key = "second"
+	return true
+end
+local _index = key
+if target[_index] == nil then
+	target[_index] = rhs()
+end
+return nil
+"
+`;
+
+exports[`keeps stable logical assignment targets inline 1`] = `
+"local stable = {
+	enabled = true,
+}
+if stable.enabled then
+	stable.enabled = rhs()
+end
+local ref = {}
+local key = "enabled"
+if ref[key] == nil then
+	ref[key] = false
+end
+if not ref.enabled then
+	ref.enabled = true
+end
+return nil
+"
+`;
+
+exports[`keeps stable receivers inline throughout a logical assignment chain 1`] = `
+"local obj = {
+	a = false,
+	b = false,
+	c = false,
+}
+if not obj.a then
+	local _value = obj.b
+	if not _value then
+		local _value_1 = obj.c
+		if not _value_1 then
+			_value_1 = true
+			obj.c = _value_1
+		end
+		_value = _value_1
+		obj.b = _value
+	end
+	obj.a = _value
+end
+return nil
+"
+`;

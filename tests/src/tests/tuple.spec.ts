@@ -48,17 +48,18 @@ export = () => {
 		expect(index).to.equal(2);
 	});
 
-	it("should capture a generic call returning a stored LuaTuple as one table", () => {
+	it("should capture forwarded tuple results through an indexed access type", () => {
+		type Pair = LuaTuple<[number, number]>;
 		let index = 0;
-		function pair(): LuaTuple<[number, number]> {
+		function pair(): Pair {
+			index = 1;
 			return $tuple(7, 8);
 		}
-		function keep<T>(value: T) {
-			index = 1;
-			return value;
+		function invoke<T, K extends keyof T>(fn: () => T[K]): T[K] {
+			return fn();
 		}
 
-		const second = keep(pair())[index++];
+		const second = invoke<{ pair: Pair }, "pair">(pair)[index++];
 		expect(second).to.equal(8);
 		expect(index).to.equal(2);
 	});
