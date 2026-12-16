@@ -191,6 +191,20 @@ export const macroEvaluationCases = [
 		`,
 	},
 	{
+		name: "optional discarded macro results",
+		source: `
+			declare const xs: number[] | undefined;
+			declare const value: Vector3 | undefined;
+			declare const divisors: Map<number, number>;
+			declare function bump(): number;
+			let i = 0;
+			xs?.includes(bump());
+			xs?.indexOf(i++, bump());
+			value?.idiv(divisors.get(bump())!);
+			value?.idiv(++i);
+		`,
+	},
+	{
 		name: "optional join separator",
 		source: `
 			declare const array: number[];
