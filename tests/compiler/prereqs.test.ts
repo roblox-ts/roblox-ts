@@ -12,6 +12,14 @@ it.each([
 		print(new Example(10), new Example());`,
 	],
 	[
+		"computed keys and arguments in optional calls",
+		`declare const callbacks: Array<(value: number) => number> | undefined;
+		let index = 0;
+		let arg = 0;
+		const result = callbacks?.[index++]?.(++arg);
+		print(result);`,
+	],
+	[
 		"conditional macro expansion inside an optional call",
 		`declare const enabled: boolean;
 		declare const values: Array<number> | undefined;

@@ -37,6 +37,25 @@ return nil
 "
 `;
 
+exports[`preserves prerequisites for computed keys and arguments in optional calls 1`] = `
+"local index = 0
+local arg = 0
+local _result = callbacks
+if _result ~= nil then
+	local _original = index
+	index += 1
+	_result = _result[_original + 1]
+	if _result ~= nil then
+		arg += 1
+		_result = _result(arg)
+	end
+end
+local result = _result
+print(result)
+return nil
+"
+`;
+
 exports[`preserves prerequisites for conditional macro expansion inside an optional call 1`] = `
 "local first = { 1, 2 }
 local second = { 3, 4 }
