@@ -1,5 +1,6 @@
 import luau from "@roblox-ts/luau-ast";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
+import { getLiteralNumberValue } from "TSTransformer/util/getLiteralNumberValue";
 import { offset } from "TSTransformer/util/offset";
 
 export function substitute<T extends luau.Node>(node: T, replacements: ReadonlyMap<number, luau.Expression>): T {
@@ -9,6 +10,18 @@ export function substitute<T extends luau.Node>(node: T, replacements: ReadonlyM
 			return { ...replacement, parent: undefined } as T;
 		}
 	}
+
+	// recover one-based index folding only for replaced operands, leaving arithmetic in binding defaults intact
+	if (
+		luau.isBinaryExpression(node) &&
+		node.operator === "+" &&
+		luau.isTemporaryIdentifier(node.left) &&
+		replacements.has(node.left.id) &&
+		getLiteralNumberValue(node.right) === 1
+	) {
+		return offset(substitute(node.left, replacements), 1) as T;
+	}
+
 	const fields: Record<string | symbol, unknown> = { ...node };
 	delete fields.parent;
 	for (const [key, value] of Object.entries(fields)) {
@@ -22,14 +35,6 @@ export function substitute<T extends luau.Node>(node: T, replacements: ReadonlyM
 	// substitution can turn an indexable reference into a call/literal/conditional
 	if (luau.isPropertyAccessExpression(updated) || luau.isComputedIndexExpression(updated) || luau.isCall(updated)) {
 		updated.expression = convertToIndexableExpression(updated.expression as luau.Expression);
-	}
-	// recover arithmetic folding which was intentionally hidden behind references
-	if (
-		luau.isBinaryExpression(updated) &&
-		(updated.operator === "+" || updated.operator === "-") &&
-		luau.isNumberLiteral(updated.right)
-	) {
-		return offset(updated.left, Number(updated.right.value) * (updated.operator === "-" ? -1 : 1)) as T;
 	}
 	return updated;
 }

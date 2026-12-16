@@ -72,7 +72,7 @@ function addLineOfJsxText(acc: string | undefined, trimmedLine: string): string 
  * Replace entities like "&nbsp;", "&#123;", and "&#xDEADBEEF;" with the characters they encode.
  * See https://en.wikipedia.org/wiki/List_of_XML_and_HTML_character_entity_references
  */
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
 	return text.replace(/&((#((\d+)|x([\da-fA-F]+)))|(\w+));/g, (match, _all, _number, _digits, decimal, hex, word) => {
 		if (decimal) {
 			return ts.utf16EncodeAsString(parseInt(decimal, 10));

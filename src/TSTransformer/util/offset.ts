@@ -6,11 +6,10 @@ export function offset(expression: luau.Expression, value: number) {
 		return expression;
 	}
 
-	// this special case handles when the expression is a binary expression with a number literal on its right
-	// i.e. array[offset - 1 + 1] -> array[offset]
+	// fold array[index - 1 + 1] to array[index] without rounding the adjustment into a fractional or large literal
 	if (luau.isBinaryExpression(expression) && (expression.operator === "+" || expression.operator === "-")) {
 		const rightValue = getLiteralNumberValue(expression.right);
-		if (rightValue !== undefined) {
+		if (rightValue !== undefined && Number.isSafeInteger(rightValue)) {
 			const newRightValue = rightValue + value * (expression.operator === "-" ? -1 : 1);
 			if (newRightValue === 0) {
 				return expression.left;

@@ -103,6 +103,8 @@ export const macroEvaluationCases = [
 			declare const array: number[];
 			declare function index(): number;
 			const result = array.remove(index() - 1);
+			const large = array.indexOf(42, index() - 1e16);
+			const fractional = array.indexOf(42, index() + 0.13);
 		`,
 	},
 	{
@@ -235,6 +237,20 @@ export const macroEvaluationCases = [
 			const saved = obj;
 			const a = obj[key()]?.();
 			const b = saved[key()]?.();
+		`,
+	},
+	{
+		name: "optional discarded macro results",
+		source: `
+			declare const xs: number[] | undefined;
+			declare const value: Vector3 | undefined;
+			declare const divisors: Map<number, number>;
+			declare function bump(): number;
+			let i = 0;
+			xs?.includes(bump());
+			xs?.indexOf(i++, bump());
+			value?.idiv(divisors.get(bump())!);
+			value?.idiv(++i);
 		`,
 	},
 	{

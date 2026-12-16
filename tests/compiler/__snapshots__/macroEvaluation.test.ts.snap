@@ -117,6 +117,8 @@ return nil
 
 exports[`macro emit index offset folding 1`] = `
 "local result = table.remove(array, index())
+local large = (table.find(array, 42, index() - 1e16 + 1) or 0) - 1
+local fractional = (table.find(array, 42, index() + 0.13 + 1) or 0) - 1
 return nil
 "
 `;
@@ -328,6 +330,30 @@ if _b ~= nil then
 	_b = _b()
 end
 local b = _b
+return nil
+"
+`;
+
+exports[`macro emit optional discarded macro results 1`] = `
+"local i = 0
+local _result = xs
+if _result ~= nil then
+	local _ = table.find(_result, bump()) ~= nil
+end
+local _result_1 = xs
+if _result_1 ~= nil then
+	local _original = i
+	i += 1
+	local _ = (table.find(_result_1, _original, bump() + 1) or 0) - 1
+end
+local _result_2 = value
+if _result_2 ~= nil then
+	local _ = _result_2 // divisors[bump()]
+end
+local _result_3 = value
+if _result_3 ~= nil then
+	i += 1
+end
 return nil
 "
 `;

@@ -257,6 +257,31 @@ export = () => {
 		expect(value).to.equal(2);
 	});
 
+	it("should evaluate discarded optional macro operands once inside the guard", () => {
+		const divisors = new Map([[0, 2]]);
+		let i = 0;
+		let log = "";
+		function bump() {
+			log += i;
+			return 0;
+		}
+
+		function run(xs: number[] | undefined, value: Vector3 | undefined) {
+			xs?.includes(bump());
+			xs?.indexOf(i++, bump());
+			value?.idiv(divisors.get(bump())!);
+			value?.idiv(++i);
+		}
+
+		run(undefined, undefined);
+		expect(log).to.equal("");
+		expect(i).to.equal(0);
+
+		run([1], new Vector3(8, 0, 0));
+		expect(log).to.equal("011");
+		expect(i).to.equal(2);
+	});
+
 	it("should guard optional native calls and keep the original receiver across argument effects", () => {
 		let calls = 0;
 		function apply(part: Part | undefined) {

@@ -120,6 +120,17 @@ it("parenthesizes a literal receiver", () => {
 	expect(output.replace(/^-- Compiled with.*\n/, "")).toMatchSnapshot();
 });
 
+it("preserves arithmetic in binding defaults while folding array indices", () => {
+	const output = createTestProject().compileSource(`
+		declare const options: { rounded?: number; sum?: number; item?: number };
+		declare const values: number[];
+		declare const x: number;
+		const { rounded = x + 1e16 - 1e16, sum = x + 1_000, item = values.remove(x - 1) } = options;
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("preserves assignment receiver prerequisites", () => {
 	const output = createTestProject().compileSource(`
 		declare function receiver(count: number): { value: number };

@@ -1,6 +1,25 @@
 import { createTestProject } from "../createTestProject";
 import { expectSuccess, ReferenceFixture } from "../referenceFixture";
 
+it("preserves quoted JSX attributes and TypeScript escapes inside braces", () => {
+	const project = createTestProject();
+	const output = project.compileSource(`
+		declare namespace React {
+			function createElement(tag: string, props: unknown): string;
+			namespace JSX {
+				type Element = string;
+				interface IntrinsicElements { text: { label: string } }
+			}
+		}
+		export const multiline = <text label="\nA\r\n  B\\n&quot;&apos;" />;
+		export const single = <text label='&apos;"\\path' />;
+		export const plain = <text label="A B" />;
+		export const expression = <text label={"A\\nB\\u0041"} />;
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("quotes decoded JSX text without changing backslashes or control characters", () => {
 	const project = createTestProject();
 	const output = project.compileSource(String.raw`
