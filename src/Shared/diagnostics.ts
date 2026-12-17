@@ -265,13 +265,19 @@ export const errors = {
 		suggestion("Narrow the value to a string or a non-string type before indexing."),
 	),
 	noTupleCallbackMismatch: errorWithContext((field: string) => [
-		`Callback '${field}' and its generic parameter disagree on whether to return multiple values.`,
+		`Callback '${field}' and its target disagree on whether to return multiple values.`,
 		suggestion("Pass a new object with an inline callback or use an ordinary tuple type."),
 	]),
 	noTupleOverloadMismatch: error("LuaTuple overloads and their implementation must use the same return convention."),
 	noInferredTupleExport: error(
 		"The inferred declaration of this callback would expose a stored tuple as multiple return values.",
-		suggestion("Add an explicit function type to the exported variable."),
+		suggestion(
+			"Export an explicit function that calls the stored callback, for example `export const read = () => stored()`.",
+		),
+	),
+	noImplicitTupleCallback: error(
+		"This callback and its target disagree on whether to return multiple Luau values.",
+		suggestion("Use an explicit function to convert the result, for example `() => read()` instead of `read`."),
 	),
 };
 

@@ -1,6 +1,6 @@
 import { expectSuccess, ReferenceFixture } from "../referenceFixture";
 
-it("requires an explicit function type when declaration emit would change a tuple convention", () => {
+it("requires an explicit function when declaration emit would change a tuple convention", () => {
 	const fixture = new ReferenceFixture();
 	try {
 		fixture.project("game", [], { declaration: true });
@@ -12,9 +12,12 @@ it("requires an explicit function type when declaration emit would change a tupl
 		fixture.write("game/src/index.ts", source + "export const read = capture(p);");
 		const build = fixture.createBuild();
 		const result = build.build();
-		expect(result.diagnostics.map(d => d.messageText).join(" ")).toContain("explicit function type");
+		expect(result.diagnostics.map(d => d.messageText).join(" ")).toContain("explicit function");
 
-		fixture.write("game/src/index.ts", source + "export const read: () => Pair = capture(p);");
+		fixture.write(
+			"game/src/index.ts",
+			source + "const stored = capture(p); export const read: () => Pair = () => stored();",
+		);
 		expectSuccess(build.build());
 		expect(fixture.read("out/game/index.d.ts")).toContain("read: () => Pair");
 		expect(fixture.read("out/game/init.luau")).toContain("return unpack(");

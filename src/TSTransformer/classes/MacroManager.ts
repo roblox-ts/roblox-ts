@@ -188,6 +188,13 @@ export class MacroManager {
 		return this.constructorMacros.get(symbol);
 	}
 
+	// these array macros consume the first argument's actual return convention directly
+	public capturesCallbackResult(symbol: ts.Symbol) {
+		const macro = this.getPropertyCallMacro(symbol);
+		const { map, mapFiltered, reduce } = PROPERTY_CALL_MACROS.ReadonlyArray;
+		return macro === map || macro === mapFiltered || macro === reduce;
+	}
+
 	public getPropertyCallMacro(symbol: ts.Symbol) {
 		const macro = this.propertyCallMacros.get(symbol);
 		if (!macro && symbol.parent) {

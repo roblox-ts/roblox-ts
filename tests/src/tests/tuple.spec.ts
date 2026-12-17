@@ -59,7 +59,7 @@ export = () => {
 			return fn();
 		}
 
-		const second = invoke<{ pair: Pair }, "pair">(pair)[index++];
+		const second = invoke<{ pair: Pair }, "pair">(() => pair())[index++];
 		expect(second).to.equal(8);
 		expect(index).to.equal(2);
 	});
@@ -88,7 +88,7 @@ export = () => {
 		}
 
 		// prettier-ignore
-		const first = (forward(pair(), pair))[index++];
+		const first = (forward(pair(), () => pair()))[index++];
 		expect(first).to.equal(7);
 		expect(index).to.equal(1);
 	});
@@ -104,7 +104,7 @@ export = () => {
 		}
 
 		// prettier-ignore
-		const first = (forward(single))[index++];
+		const first = (forward(() => single()))[index++];
 		expect(first[0]).to.equal(7);
 		expect(index).to.equal(1);
 	});
@@ -126,10 +126,10 @@ export = () => {
 			}
 		}
 
-		expect(forward(pair)()[index++]).to.equal(8);
+		expect(forward(() => pair())()[index++]).to.equal(8);
 		expect(index).to.equal(2);
 		index = 0;
-		expect(new Lazy(pair).get()[index++]).to.equal(8);
+		expect(new Lazy(() => pair()).get()[index++]).to.equal(8);
 		expect(index).to.equal(2);
 	});
 

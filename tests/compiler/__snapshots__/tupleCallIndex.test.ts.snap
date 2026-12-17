@@ -1,33 +1,5 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
-exports[`adapts a generic closure once when assigned a multiple-return signature 1`] = `
-"local function keep(v)
-	return v
-end
-local function capture(v)
-	return function()
-		return v
-	end
-end
-local _callback = capture(p)
-local stored = function(...)
-	return unpack(_callback(...))
-end
-local first, second = stored()
-local _binding = keep(p)
-local a = _binding[1]
-local b = _binding[2]
-local direct = keep(p)[2]
-local grouped = (select(2, stored()))
-local _optional = stored
-if _optional ~= nil then
-	_optional = (select(2, _optional()))
-end
-local optional = _optional
-return nil
-"
-`;
-
 exports[`adapts tuple values at concrete and generic return boundaries 1`] = `
 "local function pair()
 	return 7, 8
@@ -39,8 +11,8 @@ local function read()
 	return unpack(keep({ pair() }))
 end
 local stored = (select(2, read()))
-local forwarded = invoke(function(...)
-	return { pair(...) }
+local forwarded = invoke(function()
+	return { pair() }
 end)[2]
 return nil
 "
@@ -109,6 +81,34 @@ local dynamic = (select(_original + 1, pair()))
 local _original_1 = i
 i += 1
 local bare = (select(_original_1 + 1, pair()))
+return nil
+"
+`;
+
+exports[`uses an explicit function to unpack a stored generic result 1`] = `
+"local function keep(v)
+	return v
+end
+local function capture(v)
+	return function()
+		return v
+	end
+end
+local source = capture(p)
+local stored = function()
+	return unpack(source())
+end
+local first, second = stored()
+local _binding = keep(p)
+local a = _binding[1]
+local b = _binding[2]
+local direct = keep(p)[2]
+local grouped = (select(2, stored()))
+local _optional = stored
+if _optional ~= nil then
+	_optional = (select(2, _optional()))
+end
+local optional = _optional
 return nil
 "
 `;

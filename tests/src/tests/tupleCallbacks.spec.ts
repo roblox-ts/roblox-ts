@@ -34,7 +34,7 @@ export = () => {
 	});
 
 	it("should preserve stored tables until a multiple-return boundary", () => {
-		const alias: (value: Pair) => Pair = keep;
+		const alias: (value: Pair) => Pair = value => keep(value);
 		const [firstValue, secondValue] = alias(pair);
 		expect(firstValue).to.equal(7);
 		expect(secondValue).to.equal(8);

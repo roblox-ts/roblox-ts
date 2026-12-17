@@ -42,7 +42,7 @@ import { transformVoidExpression } from "TSTransformer/nodes/expressions/transfo
 import { transformYieldExpression } from "TSTransformer/nodes/expressions/transformYieldExpression";
 import { markPrimitiveValue } from "TSTransformer/util/evaluation/facts";
 import { getKindName } from "TSTransformer/util/getKindName";
-import { adaptTupleCallback } from "TSTransformer/util/returnsLuaTuple";
+import { validateTupleCallback } from "TSTransformer/util/returnsLuaTuple";
 import { isBooleanType, isDefinitelyType, isNumberType, isStringType, isUndefinedType } from "TSTransformer/util/types";
 import { validateMethodExpression } from "TSTransformer/util/validateMethodAssignment";
 import { withoutPrereqs } from "TSTransformer/util/withoutPrereqs";
@@ -138,6 +138,7 @@ export function transformExpression(state: TransformState, prereqs: Prereqs, nod
 		const expression = transformer(state, prereqs, node);
 		const type = state.getType(node);
 		validateMethodExpression(state, node, type);
+		validateTupleCallback(state, node, type);
 		if (
 			getOrSetDefault(state.multiTransformState.isPrimitiveTypeCache, type, () =>
 				isDefinitelyType(type, isBooleanType, isNumberType, isStringType, isUndefinedType),
@@ -145,7 +146,7 @@ export function transformExpression(state: TransformState, prereqs: Prereqs, nod
 		) {
 			markPrimitiveValue(expression);
 		}
-		return adaptTupleCallback(state, prereqs, node, type, expression);
+		return expression;
 	}
 	assert(false, `Unknown expression: ${getKindName(node.kind)}`);
 }

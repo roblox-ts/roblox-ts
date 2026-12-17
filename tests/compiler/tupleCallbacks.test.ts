@@ -44,7 +44,8 @@ it("respects declaration-only producers and ordinary tuple return types", () => 
 		const [a, b] = read();
 		const item = (read())[1];
 		const direct = run(() => read());
-		const forwarded = run(read);
+		const alias = read;
+		const forwarded = alias();
 		const stored = plain();
 	`);
 

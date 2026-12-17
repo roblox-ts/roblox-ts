@@ -78,10 +78,22 @@ returns one value (a table or possibly `nil`). Instantiating `T` at the call sit
 An optional call can also produce `nil` without changing the signature of the function it calls.
 
 [returnsLuaTuple.ts](../src/TSTransformer/util/returnsLuaTuple.ts) shares this decision across return statements,
-indexing, destructuring, and array callbacks. Direct callback literals can emit the expected convention. Converting
-a function reference between conventions creates a wrapper with a distinct identity. Keep the converted reference
-if identity matters. Explicitly annotate an exported callback when TypeScript would erase its generic origin
-in the generated declaration, for example `export const read: () => Pair = capture(pair)`.
+indexing, destructuring, and array callbacks. A compatible function reference keeps its identity. Array macros
+such as `map` can capture multiple returns directly. When a callback has to change conventions, write the
+conversion explicitly. An inline function can emit the result its target expects.
+
+```ts
+type Pair = LuaTuple<[number, number]>;
+declare function pair(): Pair;
+declare function run<T>(read: () => T): T;
+
+const values = run(() => pair()); // collect multiple results into a table
+const read: () => Pair = () => values; // return the table's elements as multiple results
+```
+
+Forward any required parameters in the arrow. If a factory creates the callback, store it once before writing
+the arrow. Use a named conversion if callers need to share the same function reference. When exporting a stored
+callback whose inferred declaration would promise multiple values, use `export const read = () => stored()`.
 
 A Luau dependency must return what its declaration promises. Rebuild older producers that
 return a table behind a multiple-return declaration, or declare the table as an ordinary tuple.

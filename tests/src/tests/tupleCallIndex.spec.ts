@@ -79,7 +79,7 @@ export = () => {
 		function capture<T>(value: T) {
 			return () => value;
 		}
-		const read: () => Pair = capture(pair);
+		const read = capture(pair);
 
 		// prettier-ignore
 		expect((keep(pair))[index++]).to.equal(8);
@@ -129,7 +129,7 @@ export = () => {
 		}
 		const stored = capture([7, 8] as Pair);
 		function choose(raw: boolean) {
-			const read: () => Pair = raw ? lookup : stored;
+			const read: () => Pair = raw ? lookup : () => stored();
 			let index = 1;
 			return read?.()![index++];
 		}
@@ -140,21 +140,21 @@ export = () => {
 			// prettier-ignore
 			return (fn())[1];
 		}
-		expect(invoke(stored)).to.equal(8);
+		expect(invoke(() => stored())).to.equal(8);
 		const box = { read: () => $tuple(7, 8) as Pair, other: lookup };
 		function call(key: "read" | "other") {
 			return box[key]()[1];
 		}
 		expect(call("read")).to.equal(8);
-		box.read = stored;
+		box.read = () => stored();
 		expect(box.read?.()![1]).to.equal(8);
 
 		let mutable = { read: () => $tuple(7, 8) as Pair };
-		mutable = { read: stored };
+		mutable = { read: () => stored() };
 		expect(mutable.read?.()![1]).to.equal(8);
 
 		let read: () => Pair = lookup;
-		read = stored;
+		read = () => stored();
 		expect(read?.()![1]).to.equal(8);
 	});
 
@@ -265,7 +265,7 @@ export = () => {
 			return () => value;
 		}
 
-		const stored: () => Pair = capture(pair());
+		const stored = capture(pair());
 		// prettier-ignore
 		expect((read(false))[1]).to.equal(8);
 		// prettier-ignore
@@ -283,7 +283,7 @@ export = () => {
 			return fn();
 		}
 
-		expect(invoke<{ pair: Pair }, "pair">(pair)[1]).to.equal(8);
+		expect(invoke<{ pair: Pair }, "pair">(() => pair())[1]).to.equal(8);
 	});
 
 	it("should preserve a table first element when unpack drops a trailing nil", () => {
@@ -299,6 +299,6 @@ export = () => {
 			return values;
 		}
 
-		expect(invoke(read)[0][0]).to.equal(7);
+		expect(invoke(() => read())[0][0]).to.equal(7);
 	});
 };

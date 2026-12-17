@@ -105,9 +105,8 @@ local item = (select(2, read()))
 local direct = run(function()
 	return { read() }
 end)
-local forwarded = run(function(...)
-	return { read(...) }
-end)
+local alias = read
+local forwarded = { alias() }
 local stored = plain()
 return nil
 "

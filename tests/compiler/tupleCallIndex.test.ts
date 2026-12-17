@@ -11,13 +11,14 @@ it("captures all tuple returns before a conflicting index", () => {
 	expect(output).toMatchSnapshot();
 });
 
-it("adapts a generic closure once when assigned a multiple-return signature", () => {
+it("uses an explicit function to unpack a stored generic result", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare const p: Pair;
 		function keep<T>(v: T) { return v; }
 		function capture<T>(v: T) { return () => v; }
-		const stored: () => Pair = capture(p);
+		const source = capture(p);
+		const stored: () => Pair = () => source();
 		const [first, second] = (stored());
 		const [a, b] = keep(p);
 		const direct = keep(p)[1];
@@ -69,7 +70,7 @@ it("adapts tuple values at concrete and generic return boundaries", () => {
 		function read(): Pair { return keep(pair()); }
 		declare function invoke<T>(callback: () => T): T;
 		const stored = (read())[1];
-		const forwarded = invoke(pair)[1];
+		const forwarded = invoke(() => pair())[1];
 	`);
 
 	expect(output).toMatchSnapshot();
