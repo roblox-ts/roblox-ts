@@ -2,9 +2,8 @@ import luau from "@roblox-ts/luau-ast";
 import { TransformState } from "TSTransformer";
 import { arrayBindingPatternContainsHoists } from "TSTransformer/util/arrayBindingPatternContainsHoists";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
-import { getTupleCallKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
+import { callReturnsLuaTuple } from "TSTransformer/util/returnsLuaTuple";
 import { skipUpwards } from "TSTransformer/util/traversal";
-import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
 
 function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
@@ -49,36 +48,19 @@ function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp:
 	// `foo()[n]`
 	if (ts.isElementAccessExpression(parent) && parent.questionDotToken === undefined) {
 		// parentheses end an optional chain, so its temporary must hold all values for the outer index
-		return (
-			ts.isOptionalChain(node) &&
-			!ts.isOptionalChain(parent) &&
-			getTupleCallKind(state, node) === TupleCallKind.Multiple
-		);
+		return ts.isOptionalChain(node) && !ts.isOptionalChain(parent);
 	}
 
-	// `return foo()`
-	if (ts.isReturnStatement(parent)) {
-		return false;
+	// return lowering handles the conversion to the enclosing signature
+	if (ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === child)) {
+		return ts.isOptionalChain(node);
 	}
 
-	// `void foo()`
-	if (ts.isVoidExpression(parent)) {
-		return false;
-	}
-
-	// a spread argument supplies multiple values and uses the existing argument capture
-	if (ts.isSpreadElement(parent) && ts.isCallExpression(parent.parent)) {
-		return true;
-	}
-
-	return getTupleCallKind(state, node) !== TupleCallKind.Stored;
+	return !ts.isVoidExpression(parent);
 }
 
 export function wrapReturnIfLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
-	if (
-		isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node))) &&
-		shouldWrapLuaTuple(state, node, exp)
-	) {
+	if (callReturnsLuaTuple(state, node) && shouldWrapLuaTuple(state, node, exp)) {
 		return luau.array([exp]);
 	}
 	return exp;

@@ -1,5 +1,51 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`adapts a generic closure once when assigned a multiple-return signature 1`] = `
+"local function keep(v)
+	return v
+end
+local function capture(v)
+	return function()
+		return v
+	end
+end
+local _callback = capture(p)
+local stored = function(...)
+	return unpack(_callback(...))
+end
+local first, second = stored()
+local _binding = keep(p)
+local a = _binding[1]
+local b = _binding[2]
+local direct = keep(p)[2]
+local grouped = (select(2, stored()))
+local _optional = stored
+if _optional ~= nil then
+	_optional = (select(2, _optional()))
+end
+local optional = _optional
+return nil
+"
+`;
+
+exports[`adapts tuple values at concrete and generic return boundaries 1`] = `
+"local function pair()
+	return 7, 8
+end
+local function keep(value)
+	return value
+end
+local function read()
+	return unpack(keep({ pair() }))
+end
+local stored = (select(2, read()))
+local forwarded = invoke(function(...)
+	return { pair(...) }
+end)[2]
+return nil
+"
+`;
+
 exports[`captures all tuple returns before a conflicting index 1`] = `
 "local function pair()
 	log()
@@ -11,29 +57,20 @@ return nil
 "
 `;
 
-exports[`keeps generic tuple results stored through indexing 1`] = `
-"local function keep(v)
-	return v
-end
-local function capture(v)
-	return function()
-		return v
+exports[`distinguishes overloaded multiple returns from nullable table returns 1`] = `
+"local overloaded = make()
+local function maybe(raw)
+	if not raw then
+		return nil
 	end
+	return { 7, 8 }
 end
-local stored = capture(p)
-local _binding = (stored())
-local first = _binding[1]
-local second = _binding[2]
-local _binding_1 = keep(p)
-local a = _binding_1[1]
-local b = _binding_1[2]
-local direct = keep(p)[2]
-local grouped = (stored())[2]
-local _optional = stored
-if _optional ~= nil then
-	_optional = _optional()[2]
+local function fail()
+	error("unavailable")
 end
-local optional = _optional
+local value = (select(2, overloaded()))
+local nullable = maybe(true)[2]
+local never = (select(2, fail()))
 return nil
 "
 `;
@@ -55,40 +92,6 @@ if _result ~= nil then
 	_result = { _result() }
 end
 local boundary = _result[2]
-return nil
-"
-`;
-
-exports[`preserves ambiguous tuple access for overloaded and nullable functions 1`] = `
-"local overloaded = make()
-local function maybe(raw)
-	if not raw then
-		return nil
-	end
-	return 7, 8
-end
-local function fail()
-	error("unavailable")
-end
-local value = (overloaded())[2]
-local nullable = (select(2, maybe(true)))
-local never = (select(2, fail()))
-return nil
-"
-`;
-
-exports[`preserves the existing convention for calls with ambiguous returns 1`] = `
-"local function pair()
-	return 7, 8
-end
-local function keep(value)
-	return value
-end
-local function read()
-	return keep({ pair() })
-end
-local stored = (read())[2]
-local forwarded = (select(2, invoke(pair)))
 return nil
 "
 `;

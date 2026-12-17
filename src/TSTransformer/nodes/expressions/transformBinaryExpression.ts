@@ -23,8 +23,8 @@ import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexa
 import { createBinaryFromOperator } from "TSTransformer/util/createBinaryFromOperator";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { getAssignableValue } from "TSTransformer/util/getAssignableValue";
-import { getMultiReturnCall } from "TSTransformer/util/getTupleCallKind";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
+import { getMultiReturnCall } from "TSTransformer/util/returnsLuaTuple";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { isDefinitelyType, isNumberType, isPossiblyType, isRobloxType, isStringType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";

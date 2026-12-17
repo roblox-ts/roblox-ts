@@ -17,6 +17,7 @@ import { transformArguments } from "TSTransformer/util/ensureTransformOrder";
 import { canDiscard, getEffects } from "TSTransformer/util/evaluation/effects";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
+import { validateTupleCallbackFields } from "TSTransformer/util/returnsLuaTuple";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { getFirstDefinedSymbol } from "TSTransformer/util/types";
 import { wrapExpressionStatement } from "TSTransformer/util/wrapExpressionStatement";
@@ -118,6 +119,10 @@ function transformOptionalChainInner(
 
 	const item = chain[index];
 	const { node, callee } = item;
+	if (ts.isCallExpression(node)) {
+		validateTupleCallbackFields(state, node);
+	}
+
 	const optional = (callee ?? node).questionDotToken;
 	const optionalCall = callee && node.questionDotToken;
 	if (optional || optionalCall) {

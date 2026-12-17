@@ -10,6 +10,7 @@ import { transformStatementList } from "TSTransformer/nodes/transformStatementLi
 import { getOriginalSymbolOfNode } from "TSTransformer/util/getOriginalSymbolOfNode";
 import { isSymbolMutable } from "TSTransformer/util/isSymbolMutable";
 import { isSymbolOfValue } from "TSTransformer/util/isSymbolOfValue";
+import { validateTupleExport } from "TSTransformer/util/returnsLuaTuple";
 import { getAncestor } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
@@ -127,6 +128,10 @@ function handleExports(
 
 			// only export values
 			if (!isSymbolOfValue(originalSymbol)) continue;
+
+			if (ts.getEmitDeclarations(state.compilerOptions)) {
+				validateTupleExport(state, originalSymbol);
+			}
 
 			// handle this in transformIdentifier
 			if (isSymbolMutable(state, originalSymbol)) {

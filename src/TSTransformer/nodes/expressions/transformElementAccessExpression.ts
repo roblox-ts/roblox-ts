@@ -12,10 +12,10 @@ import { createStringIndexExpression } from "TSTransformer/util/createStringInde
 import { tryMarkBuiltinMember } from "TSTransformer/util/evaluation/builtins";
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { getConstantValueLiteral } from "TSTransformer/util/getConstantValueLiteral";
-import { getMultiReturnCall, getTupleCallKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import { offset } from "TSTransformer/util/offset";
-import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
-import { isDefinitelyType, isLuaTupleType, isMixedStringType, isStringType } from "TSTransformer/util/types";
+import { getMultiReturnCall } from "TSTransformer/util/returnsLuaTuple";
+import { skipUpwards } from "TSTransformer/util/traversal";
+import { isDefinitelyType, isMixedStringType, isStringType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
@@ -65,15 +65,7 @@ export function transformElementAccessExpressionInner(
 		joinEffects(getEffects(indexPrereqs.statements), indexRunsFirst ? getEffects(index) : NO_EFFECTS),
 	);
 	if (capture) {
-		// stored tuples are already tables, but ambiguous calls still use the existing capture convention
-		const receiver = skipDownwards(node.expression);
-		if (
-			tupleCall ||
-			(ts.isCallExpression(receiver) &&
-				!ts.isNonNullChain(node.expression) &&
-				isLuaTupleType(state)(receiverType) &&
-				getTupleCallKind(state, receiver) === TupleCallKind.Unknown)
-		) {
+		if (tupleCall) {
 			expression = luau.array([expression]);
 		}
 

@@ -11,7 +11,7 @@ it("captures all tuple returns before a conflicting index", () => {
 	expect(output).toMatchSnapshot();
 });
 
-it("keeps generic tuple results stored through indexing", () => {
+it("adapts a generic closure once when assigned a multiple-return signature", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare const p: Pair;
@@ -43,7 +43,7 @@ it("packs unpacked returns only when the index crosses an optional chain boundar
 	expect(output).toMatchSnapshot();
 });
 
-it("preserves ambiguous tuple access for overloaded and nullable functions", () => {
+it("distinguishes overloaded multiple returns from nullable table returns", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare function make(): { (): Pair; (n: number): Pair };
@@ -61,7 +61,7 @@ it("preserves ambiguous tuple access for overloaded and nullable functions", () 
 	expect(output).toMatchSnapshot();
 });
 
-it("preserves the existing convention for calls with ambiguous returns", () => {
+it("adapts tuple values at concrete and generic return boundaries", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		function pair(): Pair { return $tuple(7, 8); }

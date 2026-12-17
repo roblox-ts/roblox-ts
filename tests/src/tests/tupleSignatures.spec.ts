@@ -1,0 +1,121 @@
+type Pair = LuaTuple<[number, number]>;
+
+function pair(): Pair {
+	return $tuple(7, 8);
+}
+
+export = () => {
+	it("should use the public return type for the same lookup", () => {
+		const p = pair();
+		const entries = new Map([[1, p]]);
+		function plain(): [number, number] {
+			return entries.get(1)!;
+		}
+		function multiple(): Pair {
+			return entries.get(1)!;
+		}
+		function maybe(key: number): Pair | undefined {
+			if (key === 1) {
+				return multiple();
+			}
+		}
+
+		expect(plain()).to.equal(p);
+		expect(plain()[1]).to.equal(8);
+		const [a, b] = multiple();
+		expect(a).to.equal(7);
+		expect(b).to.equal(8);
+		expect(maybe(1)?.[1]).to.equal(8);
+		expect(maybe(2)).to.equal(undefined);
+	});
+
+	it("should unpack fixed-length tuples across nil slots", () => {
+		type Row = LuaTuple<[undefined, number, undefined, number, undefined]>;
+		const row = [undefined, 7, undefined, 8, undefined] as Row;
+		function read(): Row {
+			return row;
+		}
+		function keep<T>(v: T): T {
+			return v;
+		}
+		const alias: (value: Row) => Row = keep;
+		const [, a, , b] = read();
+		expect(a).to.equal(7);
+		expect(b).to.equal(8);
+		expect(alias(row)[3]).to.equal(8);
+	});
+
+	it("should adapt named callbacks only at incompatible boundaries", () => {
+		function run<T>(fn: () => T): T {
+			const result = fn();
+			return result;
+		}
+		function collect(fn: () => Pair) {
+			return [1].map(fn)[0][1];
+		}
+		expect(collect(pair)).to.equal(8);
+		expect(run(pair)[1]).to.equal(8);
+		// prettier-ignore
+		expect(run((pair))[1]).to.equal(8);
+		// prettier-ignore
+		expect([1].map((pair))[0][1]).to.equal(8);
+		// prettier-ignore
+		expect([1].map((() => pair()))[0][1]).to.equal(8);
+		const same = pair satisfies () => Pair | undefined;
+		expect(same).to.equal(pair);
+		expect(same()[1]).to.equal(8);
+		expect([1].mapFiltered(pair)[0][1]).to.equal(8);
+		const args = [pair, pair()] as const;
+		expect([1, 2].reduce(...args)[1]).to.equal(8);
+		expect([1].map(() => run(pair))[0][1]).to.equal(8);
+		expect(run(() => pair())[1]).to.equal(8);
+		const ignored: () => void = pair;
+		expect(ignored).to.equal(pair);
+
+		const [integer, fraction] = [7.5].map(n => math.modf(n))[0];
+		expect(integer).to.equal(7);
+		expect(fraction).to.equal(0.5);
+		// prettier-ignore
+		expect((math.modf(7.5))[1]).to.equal(0.5);
+	});
+
+	it("should evaluate a callback once before an assignment changes its binding", () => {
+		let fn = pair;
+		const stored: () => [number, number] = fn;
+		fn = () => $tuple(9, 10);
+		expect(stored()[1]).to.equal(8);
+		expect(fn()[1]).to.equal(10);
+	});
+
+	it("should handle both branches of a conditional callback", () => {
+		function capture<T>(v: T) {
+			return () => v;
+		}
+		const stored = capture(pair());
+		function second(raw: boolean) {
+			const read = raw ? pair : stored;
+			return read()[1];
+		}
+		expect(second(true)).to.equal(8);
+		expect(second(false)).to.equal(8);
+
+		function mapped(raw: boolean) {
+			return [1].map(raw ? pair : stored)[0][1];
+		}
+		expect(mapped(true)).to.equal(8);
+		expect(mapped(false)).to.equal(8);
+	});
+
+	it("should accept compatible callback fields and inline objects", () => {
+		function get<T>(box: { value: T; callback: () => T }): T {
+			return box.callback();
+		}
+		const p = pair();
+		expect(get({ value: p, callback: pair })[1]).to.equal(8);
+		function capture<T>(value: T) {
+			return () => value;
+		}
+		const box = { value: p, callback: capture(p) };
+		expect(get(box)).to.equal(p);
+	});
+};

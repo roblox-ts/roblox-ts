@@ -72,6 +72,20 @@ one value or `nil`: `tonumber(foo())` can error if `foo` returns no values. Pres
 [wrapReturnIfLuaTuple.ts](../src/TSTransformer/util/wrapReturnIfLuaTuple.ts) and `fixVoidArgumentsForRobloxFunctions`
 in [transformCallExpression.ts](../src/TSTransformer/nodes/expressions/transformCallExpression.ts).
 
+Use the function's original signature to decide how many values cross a call. A concrete `LuaTuple<[A, B]>`
+returns two Luau values. An ordinary `[A, B]`, a nullable `LuaTuple<[A, B]> | undefined`, or a generic `T`
+returns one value (a table or possibly `nil`). Instantiating `T` at the call site cannot change the compiled function.
+An optional call can also produce `nil` without changing the signature of the function it calls.
+
+[returnsLuaTuple.ts](../src/TSTransformer/util/returnsLuaTuple.ts) shares this decision across return statements,
+indexing, destructuring, and array callbacks. Direct callback literals can emit the expected convention. Converting
+a function reference between conventions creates a wrapper with a distinct identity. Keep the converted reference
+if identity matters. Explicitly annotate an exported callback when TypeScript would erase its generic origin
+in the generated declaration, for example `export const read: () => Pair = capture(pair)`.
+
+A Luau dependency must return what its declaration promises. Rebuild older producers that
+return a table behind a multiple-return declaration, or declare the table as an ordinary tuple.
+
 Luau treats `0` and `""` as truthy. Use the shared truthiness helpers for TypeScript conditions. TypeScript arrays need
 index offsets; numeric keys on ordinary objects do not. Reuse the type and indexing helpers rather than applying
 either rule by syntax alone.

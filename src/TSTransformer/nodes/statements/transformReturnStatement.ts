@@ -4,19 +4,12 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { isReturnBlockedByTryStatement } from "TSTransformer/util/isBlockedByTryStatement";
+import { callReturnsLuaTuple, functionReturnsLuaTuple, unpackTuple } from "TSTransformer/util/returnsLuaTuple";
 import { skipDownwards } from "TSTransformer/util/traversal";
-import { getFirstDefinedSymbol, isLuaTupleType } from "TSTransformer/util/types";
+import { getFirstDefinedSymbol } from "TSTransformer/util/types";
 import ts from "typescript";
 
-function isTupleReturningCall(state: TransformState, tsExpression: ts.Expression, luaExpression: luau.Expression) {
-	// intentionally NOT using state.getType() here, because that uses skipUpwards
-	return (
-		luau.isCall(luaExpression) &&
-		isLuaTupleType(state)(state.typeChecker.getTypeAtLocation(skipDownwards(tsExpression)))
-	);
-}
-
-export function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
+function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
 	const symbol = getFirstDefinedSymbol(state, state.getType(expression.expression));
 	if (symbol && symbol === state.services.macroManager.getSymbolOrThrow(SYMBOL_NAMES.$tuple)) {
 		return true;
@@ -33,17 +26,24 @@ export function transformReturnStatementInner(
 
 	let expression: luau.Expression | luau.List<luau.Expression>;
 
+	const multiple = functionReturnsLuaTuple(state, returnExp);
 	const innerReturnExp = skipDownwards(returnExp);
 	if (ts.isCallExpression(innerReturnExp) && isTupleMacro(state, innerReturnExp)) {
 		const args = ensureTransformOrder(state, prereqs, innerReturnExp.arguments);
-		expression = luau.list.make(...args);
+		expression = multiple ? luau.list.make(...args) : luau.array(args);
 	} else {
 		expression = transformExpression(state, prereqs, innerReturnExp);
-		if (isLuaTupleType(state)(state.getType(returnExp)) && !isTupleReturningCall(state, returnExp, expression)) {
+		const returnsMultiple =
+			luau.isCall(expression) &&
+			ts.isCallExpression(innerReturnExp) &&
+			callReturnsLuaTuple(state, innerReturnExp);
+		if (returnsMultiple && !multiple) {
+			expression = luau.array([expression]);
+		} else if (multiple && !returnsMultiple) {
 			if (luau.isArray(expression)) {
 				expression = expression.members;
 			} else {
-				expression = luau.call(luau.globals.unpack, [expression]);
+				expression = unpackTuple(state, state.getType(returnExp), expression);
 			}
 		}
 	}

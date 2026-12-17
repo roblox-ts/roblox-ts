@@ -16,8 +16,8 @@ import { transformBindingPattern } from "TSTransformer/util/binding/transformBin
 import { checkVariableHoist } from "TSTransformer/util/checkVariableHoist";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { copyValueFacts, getCallEffects, isConstantReference } from "TSTransformer/util/evaluation/facts";
-import { getMultiReturnCall } from "TSTransformer/util/getTupleCallKind";
 import { isSymbolMutable } from "TSTransformer/util/isSymbolMutable";
+import { getMultiReturnCall } from "TSTransformer/util/returnsLuaTuple";
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import { wrapExpressionStatement } from "TSTransformer/util/wrapExpressionStatement";

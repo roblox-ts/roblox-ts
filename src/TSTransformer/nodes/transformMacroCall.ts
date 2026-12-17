@@ -4,11 +4,11 @@ import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
-import { isStoredValueMacro } from "TSTransformer/macros/propertyCallMacros";
 import { CallMacro, PropertyCallMacro } from "TSTransformer/macros/types";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { EvaluationOperand, planEvaluation } from "TSTransformer/util/evaluation/plan";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
+import { callReturnsLuaTuple } from "TSTransformer/util/returnsLuaTuple";
 import { isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
@@ -67,16 +67,14 @@ export function transformMacroCall(
 		),
 	);
 
-	if (isStoredValueMacro(macro)) {
-		// force table.remove to one result for tuple consumers, leaving discarded calls as statements
-		if (
-			luau.isCall(result) &&
-			!isUsedAsStatement(node) &&
-			isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node)))
-		) {
-			return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: result });
-		}
-		return result;
+	// a macro such as table.remove can emit a call that retrieves an already stored tuple
+	if (
+		luau.isCall(result) &&
+		!isUsedAsStatement(node) &&
+		isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node))) &&
+		!callReturnsLuaTuple(state, node)
+	) {
+		return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: result });
 	}
 
 	return wrapReturnIfLuaTuple(state, node, result);

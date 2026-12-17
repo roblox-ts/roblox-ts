@@ -2,12 +2,11 @@ import luau from "@roblox-ts/luau-ast";
 import { assert } from "Shared/util/assert";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { TransformState } from "TSTransformer/classes/TransformState";
-import { CALL_MACROS } from "TSTransformer/macros/callMacros";
-import { CallMacro, MacroList, PropertyCallMacro } from "TSTransformer/macros/types";
+import { MacroList, PropertyCallMacro } from "TSTransformer/macros/types";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
-import { getCallbackReturnKind, TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { offset } from "TSTransformer/util/offset";
+import { callbackReturnsLuaTuple } from "TSTransformer/util/returnsLuaTuple";
 import {
 	isDefinitelyType,
 	isNumberType,
@@ -15,7 +14,6 @@ import {
 	isStringType,
 	isUndefinedType,
 } from "TSTransformer/util/types";
-import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 function makeMathMethod(operator: luau.BinaryOperator): PropertyCallMacro {
@@ -259,7 +257,7 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const keyId = luau.tempId("k");
 		const valueId = luau.tempId("v");
 		const call = luau.call(callbackId, [valueId, offset(keyId, -1), expression]);
-		const kind = getCallbackReturnKind(state, node.arguments[0]);
+		const multiple = callbackReturnsLuaTuple(state, node.arguments[0]);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.ForStatement, {
 				ids: luau.list.make(keyId, valueId),
@@ -271,7 +269,7 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 							index: keyId,
 						}),
 						operator: "=",
-						right: kind === TupleCallKind.Multiple ? luau.array([call]) : call,
+						right: multiple ? luau.array([call]) : call,
 					}),
 				),
 			}),
@@ -288,7 +286,8 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		const call = luau.call(callbackId, [valueId, offset(keyId, -1), expression]);
 
 		let statements: luau.List<luau.Statement>;
-		if (getCallbackReturnKind(state, node.arguments[0]) === TupleCallKind.Multiple) {
+		const callback = node.arguments[0];
+		if (callbackReturnsLuaTuple(state, callback)) {
 			// the tuple table is always present, even when its first element is nil
 			statements = luau.list.make(
 				luau.create(luau.SyntaxKind.CallStatement, {
@@ -492,7 +491,7 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 			offset(iteratorId, -1),
 			expression,
 		]);
-		const kind = getCallbackReturnKind(state, node.arguments[0]);
+		const multiple = callbackReturnsLuaTuple(state, node.arguments[0]);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.NumericForStatement, {
 				id: iteratorId,
@@ -503,14 +502,13 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 					luau.create(luau.SyntaxKind.Assignment, {
 						left: resultId,
 						operator: "=",
-						right: kind === TupleCallKind.Multiple ? luau.array([call]) : call,
+						right: multiple ? luau.array([call]) : call,
 					}),
 				),
 			}),
 		);
 
-		// retain the previous final capture when the reducer convention is unknown
-		return kind === TupleCallKind.Unknown ? wrapReturnIfLuaTuple(state, node, resultId) : resultId;
+		return resultId;
 	},
 
 	find: (state, prereqs, node, expression, args) => {
@@ -945,19 +943,4 @@ for (const [className, macroList] of Object.entries(PROPERTY_CALL_MACROS)) {
 	for (const [methodName, macro] of Object.entries(macroList)) {
 		macroList[methodName] = wrapComments(`${className}.${methodName}`, macro);
 	}
-}
-
-// use the wrapped macros so lookups compare the same function identities
-const STORED_PROPERTY_CALL_MACROS = [
-	PROPERTY_CALL_MACROS.ReadonlyMap.get,
-	PROPERTY_CALL_MACROS.ReadonlyArray.find,
-	PROPERTY_CALL_MACROS.ReadonlyArray.reduce,
-	PROPERTY_CALL_MACROS.Array.pop,
-	PROPERTY_CALL_MACROS.Array.shift,
-	PROPERTY_CALL_MACROS.Array.remove,
-	PROPERTY_CALL_MACROS.Array.unorderedRemove,
-];
-
-export function isStoredValueMacro(macro: CallMacro | PropertyCallMacro) {
-	return macro === CALL_MACROS.identity || STORED_PROPERTY_CALL_MACROS.includes(macro);
 }

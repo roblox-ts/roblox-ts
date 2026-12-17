@@ -2,7 +2,6 @@ import luau from "@roblox-ts/luau-ast";
 import type { BindingUsage } from "TSTransformer/util/evaluation/bindings";
 import type { EvaluationEffects } from "TSTransformer/util/evaluation/effects";
 import type { BindingKey } from "TSTransformer/util/evaluation/facts";
-import type { TupleCallKind } from "TSTransformer/util/getTupleCallKind";
 import ts from "typescript";
 
 /**
@@ -15,7 +14,6 @@ export class MultiTransformState {
 	public readonly functionEffects = new Map<ts.Symbol, EvaluationEffects>();
 	public readonly bindingKeys = new Map<ts.Symbol, BindingKey>();
 	public readonly bindingUsageBySourceFile = new Map<ts.SourceFile, BindingUsage>();
-	public readonly tupleReturnKinds = new Map<ts.Node, TupleCallKind>();
 	public readonly isMethodCache = new Map<ts.Type, boolean>();
 	public readonly isReportedByNoUnstableThisType = new Set<ts.Node>();
 	public readonly isDefinedAsLetCache = new Map<ts.Symbol, boolean>();

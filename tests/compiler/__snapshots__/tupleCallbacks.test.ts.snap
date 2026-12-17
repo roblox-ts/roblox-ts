@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
-exports[`captures multiple results at the callback assignment 1`] = `
+exports[`collects named callback returns and emits inline callbacks as single values 1`] = `
 "local function read(key)
 	return unpack(pairs[key])
 end
@@ -12,22 +12,27 @@ end
 -- ▲ ReadonlyArray.map ▲
 local rows = _newValue
 local _arg0 = function(key)
-	return read(key)
+	return { read(key) }
 end
 -- ▼ ReadonlyArray.mapFiltered ▼
 local _newValue_1 = {}
+local _length = 0
 for _k, _v in keys do
-	table.insert(_newValue_1, { _arg0(_v, _k - 1, keys) })
+	local _result = _arg0(_v, _k - 1, keys)
+	if _result ~= nil then
+		_length += 1
+		_newValue_1[_length] = _result
+	end
 end
 -- ▲ ReadonlyArray.mapFiltered ▲
 local filtered = _newValue_1
 local _arg0_1 = function(prev, key)
-	return unpack(pairs[key])
+	return pairs[key]
 end
 -- ▼ ReadonlyArray.reduce ▼
 local _result = pair
 for _i = 1, #keys do
-	_result = { _arg0_1(_result, keys[_i], _i - 1, keys) }
+	_result = _arg0_1(_result, keys[_i], _i - 1, keys)
 end
 -- ▲ ReadonlyArray.reduce ▲
 local reduced = _result
@@ -88,5 +93,22 @@ return {
 	filtered = filtered,
 	reduced = reduced,
 }
+"
+`;
+
+exports[`respects declaration-only producers and ordinary tuple return types 1`] = `
+"local function plain()
+	return entries[1]
+end
+local a, b = read()
+local item = (select(2, read()))
+local direct = run(function()
+	return { read() }
+end)
+local forwarded = run(function(...)
+	return { read(...) }
+end)
+local stored = plain()
+return nil
 "
 `;

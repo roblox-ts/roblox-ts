@@ -33,9 +33,13 @@ export = () => {
 		expect([1].map(stored)[0][1]).to.equal(8);
 	});
 
-	it("should preserve stored tables behind the same callback type", () => {
+	it("should preserve stored tables until a multiple-return boundary", () => {
 		const alias: (value: Pair) => Pair = keep;
-		expect([pair].map(alias)[0]).to.equal(pair);
+		const [firstValue, secondValue] = alias(pair);
+		expect(firstValue).to.equal(7);
+		expect(secondValue).to.equal(8);
+		expect([pair].map(alias)[0][1]).to.equal(8);
+
 		expect([pair].map(keep)[0]).to.equal(pair);
 		expect([1].map(() => keep(pair))[0]).to.equal(pair);
 
@@ -54,7 +58,7 @@ export = () => {
 		function map(source: typeof callbacks) {
 			return [1].map(source.read);
 		}
-		expect(map({ read: () => keep(pair), stored })[0]).to.equal(pair);
+		expect(map({ read: () => keep(pair), stored })[0][1]).to.equal(8);
 	});
 
 	it("should filter missing lookups but retain tuples with nil slots", () => {
@@ -117,12 +121,12 @@ export = () => {
 		expect(new Array<number>().reduce(() => pair, pair)).to.equal(pair);
 	});
 
-	it("should leave mixed or opaque return conventions alone", () => {
+	it("should return both values through branches and recursive calls", () => {
 		function choose(key: number): Pair {
 			if (key === 1) {
 				return keep(pair);
 			}
-			return imported(key);
+			return imported(1);
 		}
 
 		function recursive(key: number): Pair {
@@ -136,10 +140,13 @@ export = () => {
 			return () => value;
 		}
 
-		expect([1].map(choose)[0]).to.equal(pair);
-		expect([2].map(recursive)[0]).to.equal(pair);
+		const rows = [1, 2].map(choose);
+		expect(rows[0][0]).to.equal(7);
+		expect(rows[0][1]).to.equal(8);
+		expect(rows[1][1]).to.equal(8);
+		expect([2].map(recursive)[0][1]).to.equal(8);
 		expect([1].map(capture(pair))[0]).to.equal(pair);
-		expect([1].map({ read: () => keep(pair) }.read)[0]).to.equal(pair);
+		expect([1].map({ read: () => keep(pair) }.read)[0][1]).to.equal(8);
 	});
 
 	it("should preserve filtering across nullable callbacks and fallthrough", () => {
@@ -162,7 +169,7 @@ export = () => {
 		expect(forwarded[0]).to.equal(pair);
 	});
 
-	it("should retain the final capture for a reducer mixing tuples and undefined", () => {
+	it("should keep a nullable reducer result as one table", () => {
 		type One = LuaTuple<[number]>;
 		function step(previous: One | undefined, n: number): One | undefined {
 			if (n === 1) {

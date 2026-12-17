@@ -1,6 +1,6 @@
 import { createTestProject } from "./createTestProject";
 
-it("captures multiple results at the callback assignment", () => {
+it("collects named callback returns and emits inline callbacks as single values", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare const keys: number[];
@@ -29,6 +29,23 @@ it("keeps stored tables and missing entries in a single value", () => {
 		export const rows = keys.map(() => keep(pair));
 		export const filtered = keys.mapFiltered(key => pairs.get(key));
 		export const reduced = keys.reduce(prev => keep(prev), pair);
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it("respects declaration-only producers and ordinary tuple return types", () => {
+	const output = createTestProject().compileSource(`
+		type Pair = LuaTuple<[number, number]>;
+		declare function read(): Pair;
+		declare const entries: Map<number, Pair>;
+		declare function run<T>(fn: () => T): T;
+		function plain(): [number, number] { return entries.get(1)!; }
+		const [a, b] = read();
+		const item = (read())[1];
+		const direct = run(() => read());
+		const forwarded = run(read);
+		const stored = plain();
 	`);
 
 	expect(output).toMatchSnapshot();
