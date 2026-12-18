@@ -105,6 +105,29 @@ export = () => {
 		expect(changed.read()[1]).to.equal(8);
 	});
 
+	it("should preserve inferred callback returns inside nested literals with satisfies", () => {
+		type Read<T> = () => T;
+		interface Box<T> {
+			read(): T;
+		}
+		const nested = [[() => pair()]] satisfies Array<Array<Read<Pair>>>;
+		const box = {
+			inner: {
+				read() {
+					return pair();
+				},
+			},
+		} satisfies { inner: Box<Pair> };
+		function choose(flag: boolean) {
+			const readers = (flag ? [() => pair()] : [() => pair()]) satisfies Array<Read<Pair>>;
+			return readers[0]()[1];
+		}
+
+		expect(nested[0][0]()[1]).to.equal(8);
+		expect(box.inner.read()[1]).to.equal(8);
+		expect(choose(true)).to.equal(8);
+	});
+
 	it("should preserve a callback captured by an explicit conversion", () => {
 		let fn = pair;
 		const original = fn;

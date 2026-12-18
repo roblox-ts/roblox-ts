@@ -32,75 +32,67 @@ export function callReturnsLuaTuple(state: TransformState, call: ts.CallExpressi
 	return returnsLuaTuple(state, signature);
 }
 
-function hasContext(state: TransformState, object: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression) {
-	const value = skipUpwards(object);
-	assert(ts.isExpression(value));
-	return state.typeChecker.getContextualType(value) !== undefined;
-}
-
-export function callbackContext(state: TransformState, node: ts.Expression): ts.Type | undefined {
+export function callbackContext(
+	state: TransformState,
+	node: ts.Expression | ts.MethodDeclaration,
+): ts.Type | undefined {
 	const value = skipUpwards(node);
-	assert(ts.isExpression(value));
 	const parent = value.parent;
-
 	if (ts.isConditionalExpression(parent) && parent.condition !== value) {
-		return callbackContext(state, parent) ?? state.getType(parent);
+		// only a contextual type can change the convention of members inside a literal
+		const context = callbackContext(state, parent);
+		return ts.isArrayLiteralExpression(value) || ts.isObjectLiteralExpression(value)
+			? context
+			: (context ?? state.getType(parent));
 	}
 
-	// a satisfies check can contextually type a field without changing the object's inferred type
+	// satisfies can contextually type a member without changing its exposed type
+	const literal =
+		ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent) ? parent.parent : parent;
 	if (
-		((ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) &&
-			!hasContext(state, parent.parent)) ||
-		(ts.isArrayLiteralExpression(parent) && !hasContext(state, parent))
+		(ts.isArrayLiteralExpression(literal) || ts.isObjectLiteralExpression(literal)) &&
+		!callbackContext(state, literal)
 	) {
-		return undefined;
+		return;
 	}
 
+	if (ts.isMethodDeclaration(value)) {
+		return state.typeChecker.getContextualTypeForObjectLiteralElement(value);
+	}
+	assert(ts.isExpression(value));
 	return state.typeChecker.getContextualType(value);
 }
 
-function checkOverloads(
-	state: TransformState,
-	node: ts.Node,
-	signatures: ReadonlyArray<ts.Signature>,
-	implementation: ts.Signature,
-) {
-	const multiple = returnsLuaTuple(state, implementation);
-	if (signatures.some(signature => returnsLuaTuple(state, signature) !== multiple)) {
+// inline functions implement the contextual signatures, declarations have their own implementation
+function checkedSignature(state: TransformState, node: ts.Node, type: ts.Type, implementation?: ts.Signature) {
+	const signatures = type.getNonNullableType().getCallSignatures();
+	const signature = implementation ?? signatures[0];
+	if (
+		signatures.some(
+			other => other !== signature && returnsLuaTuple(state, other) !== returnsLuaTuple(state, signature),
+		)
+	) {
 		DiagnosticService.addDiagnostic(errors.noTupleOverloadMismatch(node));
 	}
-}
-
-// an explicit function literal can produce the expected values directly
-function contextualCallbackSignature(state: TransformState, node: ts.Node) {
-	let target: ts.Type | undefined;
-	if (ts.isMethodDeclaration(node) && ts.isObjectLiteralExpression(node.parent) && hasContext(state, node.parent)) {
-		target = state.typeChecker.getContextualTypeForObjectLiteralElement(node);
-	} else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-		target = callbackContext(state, node) ?? state.getType(node);
-	}
-	const signatures = target?.getNonNullableType().getCallSignatures();
-	if (signatures && signatures.length > 1) {
-		checkOverloads(state, node, signatures, signatures[0]);
-	}
-	return signatures?.[0];
+	return signature;
 }
 
 export function functionReturnsLuaTuple(state: TransformState, expression: ts.Expression) {
 	const fn = ts.findAncestor(expression.parent, ts.isFunctionLikeDeclaration);
 	assert(fn);
-	const signature = contextualCallbackSignature(state, fn) ?? state.typeChecker.getSignatureFromDeclaration(fn);
+	const contextual =
+		ts.isFunctionExpressionOrArrowFunction(fn) || ts.isObjectLiteralMethod(fn)
+			? checkedSignature(state, fn, callbackContext(state, fn) ?? state.getType(fn))
+			: undefined;
+	const signature = contextual ?? state.typeChecker.getSignatureFromDeclaration(fn);
 	assert(signature);
 	return returnsLuaTuple(state, signature);
 }
 
 export function validateTupleOverloads(state: TransformState, fn: ts.FunctionDeclaration | ts.MethodDeclaration) {
-	if (!fn.name || !state.typeChecker.isImplementationOfOverload(fn)) {
-		return;
+	if (fn.name && state.typeChecker.isImplementationOfOverload(fn)) {
+		checkedSignature(state, fn.name, state.getType(fn.name), state.typeChecker.getSignatureFromDeclaration(fn));
 	}
-	const implementation = state.typeChecker.getSignatureFromDeclaration(fn);
-	assert(implementation);
-	checkOverloads(state, fn.name, state.getType(fn.name).getCallSignatures(), implementation);
 }
 
 export function getMultiReturnCall(state: TransformState, node: ts.Expression, expression: luau.Expression) {

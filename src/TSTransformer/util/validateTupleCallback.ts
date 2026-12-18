@@ -7,17 +7,6 @@ import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import { getTypeArguments, isDefinitelyRobloxType, isObjectType } from "TSTransformer/util/types";
 import ts from "typescript";
 
-// when both types expose callbacks, all overloads must agree on the number of results
-function incompatibleCallbacks(state: TransformState, actual: ReadonlyArray<ts.Signature>, target: ts.Type) {
-	return target.getCallSignatures().some(expected => {
-		if (expected.getReturnType().flags & ts.TypeFlags.Void) {
-			return false;
-		}
-		const multiple = returnsLuaTuple(state, expected);
-		return actual.some(signature => returnsLuaTuple(state, signature) !== multiple);
-	});
-}
-
 export function validateTupleAssignment(state: TransformState, node: ts.Node, source: ts.Type, target: ts.Type) {
 	const checker = state.typeChecker;
 	const seen = new Set<string>();
@@ -31,36 +20,33 @@ export function validateTupleAssignment(state: TransformState, node: ts.Node, so
 		}
 		const signatures = source.getCallSignatures();
 		if (signatures.length) {
-			return incompatibleCallbacks(state, signatures, target) ? "" : undefined;
-		}
-
-		// engine types share their declared members, even when a subclass is passed as a base
-		if (
-			!isObjectType(source) ||
-			!isObjectType(target) ||
-			(isDefinitelyRobloxType(state, source) && isDefinitelyRobloxType(state, target))
-		) {
+			for (const expected of target.getCallSignatures()) {
+				if (expected.getReturnType().flags & ts.TypeFlags.Void) {
+					continue;
+				}
+				const multiple = returnsLuaTuple(state, expected);
+				if (signatures.some(actual => returnsLuaTuple(state, actual) !== multiple)) {
+					return "";
+				}
+			}
 			return;
 		}
 
-		// shared subtrees need only one comparison per assignment
+		if (!isObjectType(source) || !isObjectType(target)) {
+			return;
+		}
+		// engine subclasses share their declared members with their bases
+		if (isDefinitelyRobloxType(state, source) && isDefinitelyRobloxType(state, target)) {
+			return;
+		}
+
+		// skip repeated pairs and stop expanding recursive generic declarations
 		const key = source.id + ":" + target.id;
-		if (seen.has(key)) {
+		const identity = checker.getRecursionIdentity(source);
+		if (seen.has(key) || parents.some(t => t.id <= source.id && checker.getRecursionIdentity(t) === identity)) {
 			return;
 		}
 		seen.add(key);
-
-		// like TypeScript's recursion check, allow descent into existing type arguments
-		// but stop if the same declaration keeps producing new instantiations
-		if (
-			parents.some(
-				parent =>
-					parent.id <= source.id &&
-					checker.getRecursionIdentity(parent) === checker.getRecursionIdentity(source),
-			)
-		) {
-			return;
-		}
 		parents = [...parents, source];
 
 		for (const kind of [ts.IndexKind.Number, ts.IndexKind.String]) {
@@ -101,8 +87,7 @@ export function validateTupleCallback(state: TransformState, node: ts.Expression
 	if (
 		skipDownwards(node) !== node ||
 		ts.isConditionalExpression(node) ||
-		ts.isArrowFunction(node) ||
-		ts.isFunctionExpression(node) ||
+		ts.isFunctionExpressionOrArrowFunction(node) ||
 		ts.isSpreadAssignment(node.parent) ||
 		(ts.isArrayLiteralExpression(node) && !node.elements.some(ts.isSpreadElement)) ||
 		(ts.isObjectLiteralExpression(node) && !node.properties.some(ts.isSpreadAssignment))
