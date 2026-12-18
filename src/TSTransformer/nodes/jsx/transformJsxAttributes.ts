@@ -5,7 +5,7 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { createTruthinessChecks } from "TSTransformer/util/createTruthinessChecks";
-import { assignToMapPointer, disableMapInline, MapPointer } from "TSTransformer/util/pointer";
+import { assignToMapPointer, createMapPointer, disableMapInline, MapPointer } from "TSTransformer/util/pointer";
 import { getFirstDefinedSymbol, isDefinitelyType, isObjectType } from "TSTransformer/util/types";
 import ts from "typescript";
 
@@ -73,12 +73,12 @@ function transformJsxAttribute(
 	assignToMapPointer(prereqs, attributesPtr, name, init);
 }
 
-export function transformJsxAttributes(
-	state: TransformState,
-	prereqs: Prereqs,
-	attributes: ts.JsxAttributes,
-	attributesPtr: MapPointer,
-) {
+export function transformJsxAttributes(state: TransformState, prereqs: Prereqs, attributes: ts.JsxAttributes) {
+	if (attributes.properties.length === 0) {
+		return luau.nil();
+	}
+
+	const attributesPtr = createMapPointer("attributes");
 	for (const attribute of attributes.properties) {
 		if (ts.isJsxAttribute(attribute)) {
 			transformJsxAttribute(state, prereqs, attribute, attributesPtr);
@@ -91,9 +91,8 @@ export function transformJsxAttributes(
 				DiagnosticService.addDiagnostic(errors.noMacroObjectSpread(attribute));
 			}
 
-			const expression = transformExpression(state, prereqs, attribute.expression);
-
 			if (attribute === attributes.properties[0] && isDefinitelyType(expType, isObjectType)) {
+				const expression = transformExpression(state, prereqs, attribute.expression);
 				attributesPtr.value = prereqs.pushToVar(
 					luau.call(luau.globals.table.clone, [expression]),
 					attributesPtr.name,
@@ -108,7 +107,10 @@ export function transformJsxAttributes(
 			}
 
 			disableMapInline(prereqs, attributesPtr);
+			const expression = transformExpression(state, prereqs, attribute.expression);
 			prereqs.push(createJsxAttributeLoop(state, prereqs, attributesPtr.value, expression, attribute.expression));
 		}
 	}
+
+	return attributesPtr.value;
 }

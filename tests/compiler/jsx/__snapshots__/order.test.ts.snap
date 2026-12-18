@@ -1,0 +1,29 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures only JSX arguments that conflict with later prerequisites 1`] = `
+"local function Box(props)
+	return props.value
+end
+local n = 1
+local initial = n
+local simple = React.createElement("box", {
+	value = n,
+}, n)
+local _original = n
+n += 1
+local stable = React.createElement(Box, {
+	value = initial,
+}, _original)
+local _exp = {
+	value = n,
+}
+local _original_1 = n
+n += 1
+local changing = React.createElement(Box, _exp, _original_1)
+return {
+	simple = simple,
+	stable = stable,
+	changing = changing,
+}
+"
+`;

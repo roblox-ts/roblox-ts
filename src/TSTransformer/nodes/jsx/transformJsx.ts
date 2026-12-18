@@ -3,11 +3,11 @@ import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformJsxAttributes } from "TSTransformer/nodes/jsx/transformJsxAttributes";
-import { transformJsxChildren } from "TSTransformer/nodes/jsx/transformJsxChildren";
+import { getJsxChildren, transformJsxChild } from "TSTransformer/nodes/jsx/transformJsxChildren";
 import { transformJsxTagName } from "TSTransformer/nodes/jsx/transformJsxTagName";
 import { transformEntityName } from "TSTransformer/nodes/transformEntityName";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
-import { createMapPointer, MapPointer } from "TSTransformer/util/pointer";
+import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import ts from "typescript";
 
 export function transformJsx(
@@ -24,25 +24,19 @@ export function transformJsx(
 
 	const createElementExpression = convertToIndexableExpression(transformEntityName(state, jsxFactoryEntity));
 
-	const tagNameExp = transformJsxTagName(state, tagName);
+	// order all factory arguments together so child prerequisites also respect the tag and props
+	const childNodes = getJsxChildren(children);
+	const args =
+		attributes.properties.length > 0 || childNodes.length > 0 ? [tagName, attributes, ...childNodes] : [tagName];
+	const expressions = ensureTransformOrder(state, prereqs, args, (state, prereqs, arg) => {
+		if (ts.isJsxTagNameExpression(arg)) {
+			return transformJsxTagName(state, arg);
+		}
+		if (ts.isJsxAttributes(arg)) {
+			return transformJsxAttributes(state, prereqs, arg);
+		}
+		return transformJsxChild(state, prereqs, arg);
+	});
 
-	let attributesPtr: MapPointer | undefined;
-	if (attributes.properties.length > 0) {
-		attributesPtr = createMapPointer("attributes");
-		transformJsxAttributes(state, prereqs, attributes, attributesPtr);
-	}
-
-	const transformedChildren = transformJsxChildren(state, prereqs, children);
-
-	const args = [tagNameExp];
-
-	if (attributesPtr) {
-		args.push(attributesPtr.value);
-	} else if (transformedChildren.length > 0) {
-		args.push(luau.nil());
-	}
-
-	args.push(...transformedChildren);
-
-	return luau.call(createElementExpression, args);
+	return luau.call(createElementExpression, expressions);
 }
