@@ -12,6 +12,7 @@ import { isStableBuiltinMember, tryMarkBuiltinMember } from "TSTransformer/util/
 import { effectsCommute, getEffects, isLateRead, joinEffects, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { isMethod, isMethodFromType } from "TSTransformer/util/isMethod";
 import { getFirstDefinedSymbol, isPossiblyType, isRobloxType, isUndefinedType } from "TSTransformer/util/types";
+import { getValidatedSignature } from "TSTransformer/util/validateLuaTuple";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
@@ -60,6 +61,7 @@ export function transformCallExpressionInner(
 	validateNotAnyType(state, node.expression);
 
 	if (ts.isSuperCall(node)) {
+		getValidatedSignature(state, node);
 		return luau.call(luau.property(convertToIndexableExpression(expression), "constructor"), [
 			luau.globals.self,
 			...ensureTransformOrder(state, prereqs, node.arguments),
@@ -172,7 +174,11 @@ export function transformPropertyCallExpressionInner(
 	if (ts.isSuperProperty(expression)) {
 		const callee = luau.property(convertToIndexableExpression(baseExpression), expression.name.text);
 		const args = ensureTransformOrder(state, prereqs, node.arguments);
-		return luau.call(callee, isMethod(state, expression) ? [luau.globals.self, ...args] : args);
+		return wrapReturnIfLuaTuple(
+			state,
+			node,
+			luau.call(callee, isMethod(state, expression) ? [luau.globals.self, ...args] : args),
+		);
 	}
 
 	const expType = state.typeChecker.getNonOptionalType(state.getType(node.expression));
@@ -244,7 +250,11 @@ export function transformElementCallExpressionInner(
 			index: transformExpression(state, prereqs, expression.argumentExpression),
 		});
 		const args = ensureTransformOrder(state, prereqs, node.arguments);
-		return luau.call(callee, isMethod(state, expression) ? [luau.globals.self, ...args] : args);
+		return wrapReturnIfLuaTuple(
+			state,
+			node,
+			luau.call(callee, isMethod(state, expression) ? [luau.globals.self, ...args] : args),
+		);
 	}
 
 	const expType = state.typeChecker.getNonOptionalType(state.getType(node.expression));

@@ -6,8 +6,9 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { getAddIterableToArrayBuilder } from "TSTransformer/util/getAddIterableToArrayBuilder";
-import { isArrayType, isDefinitelyType } from "TSTransformer/util/types";
+import { isArrayType, isDefinitelyType, isLuaTupleType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
+import { getTupleCall } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 export function transformSpreadElement(state: TransformState, prereqs: Prereqs, node: ts.SpreadElement) {
@@ -22,6 +23,10 @@ export function transformSpreadElement(state: TransformState, prereqs: Prereqs, 
 	const expression = transformExpression(state, prereqs, node.expression);
 
 	const type = state.getType(node.expression);
+	const call = isLuaTupleType(state)(type) && getTupleCall(expression);
+	if (call) {
+		return call;
+	}
 	if (isDefinitelyType(type, isArrayType(state))) {
 		return luau.call(luau.globals.unpack, [expression]);
 	} else {

@@ -4,7 +4,8 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { isValidMethodIndexWithoutCall } from "TSTransformer/util/isValidMethodIndexWithoutCall";
 import { skipUpwards } from "TSTransformer/util/traversal";
-import { getFirstDefinedSymbol, isPossiblyType } from "TSTransformer/util/types";
+import { getFirstDefinedSymbol, isLuaTupleType, isPossiblyType } from "TSTransformer/util/types";
+import { getMemberType, hasSingleValueDeclaration } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 function isLengthPropertyName(state: TransformState, node: ts.PropertyName): boolean {
@@ -22,12 +23,28 @@ export function addIndexDiagnostics(
 	memberType: ts.Type,
 	receiverType: ts.Type,
 ) {
+	// extracting a callback can erase its original return type from the emitted declaration
+	const type = ts.isBindingElement(node.parent)
+		? (getMemberType(state, receiverType, node) ?? state.getType(node.parent.name))
+		: memberType;
 	const symbol = getFirstDefinedSymbol(state, memberType);
 	if (
 		(symbol && state.services.macroManager.getPropertyCallMacro(symbol)) ||
 		(!isValidMethodIndexWithoutCall(state, skipUpwards(node)) && isMethod(state, node))
 	) {
 		DiagnosticService.addDiagnostic(errors.noIndexWithoutCall(node));
+	} else if (
+		type
+			.getNonNullableType()
+			.getCallSignatures()
+			.some(
+				s =>
+					s.target &&
+					isLuaTupleType(state)(s.getReturnType()) &&
+					hasSingleValueDeclaration(state, s, node, receiverType),
+			)
+	) {
+		DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
 	}
 
 	if (ts.isPrototypeAccess(node)) {

@@ -289,7 +289,7 @@ local function read(enabled)
 			local _result_1 = values[_length_1]
 			values[_length_1] = nil
 			-- ▲ Array.pop ▲
-			return TS.TRY_RETURN, { _result, _result_1 }
+			return TS.TRY_RETURN, table.pack(_result, _result_1)
 		end
 		-- ▼ Array.pop ▼
 		local _length = #values
@@ -303,10 +303,10 @@ local function read(enabled)
 		local _result = values[_length]
 		values[_length] = nil
 		-- ▲ Array.pop ▲
-		return TS.TRY_RETURN, { error, _result }
+		return TS.TRY_RETURN, table.pack(error, _result)
 	end)
 	if _exitType then
-		return unpack(_returns)
+		return unpack(_returns, 1, _returns.n)
 	end
 end
 print({ read(true) })

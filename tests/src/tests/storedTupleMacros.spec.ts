@@ -31,7 +31,7 @@ export = () => {
 		values.push(tuple);
 		expect(values.unorderedRemove(0)).to.equal(tuple);
 		expect(values.unorderedRemove(0)).to.equal(undefined);
-		expect(identity(tuple)).to.equal(tuple);
+		expect(identity(tuple) === tuple).to.equal(true);
 	});
 
 	it("should preserve stored tuples returned by table removal calls", () => {

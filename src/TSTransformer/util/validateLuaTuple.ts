@@ -1,0 +1,294 @@
+import { errors } from "Shared/diagnostics";
+import { assert } from "Shared/util/assert";
+import { getOrSetDefault } from "Shared/util/getOrSetDefault";
+import { TransformState } from "TSTransformer";
+import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
+import { getTypeArguments, isLuaTupleType } from "TSTransformer/util/types";
+import ts from "typescript";
+
+// specializing a generic cannot change how many values its implementation returns
+function introducesTuple(state: TransformState, from: ts.Type, to: ts.Type) {
+	const tuple = isLuaTupleType(state);
+	return tuple(to) && !tuple(from);
+}
+
+export function getMemberType(state: TransformState, receiver: ts.Type, node: ts.Node) {
+	if (ts.isPropertyAccessExpression(node)) {
+		node = node.name;
+	}
+	if (ts.isPropertyName(node) && !ts.isComputedPropertyName(node)) {
+		return state.typeChecker.getTypeOfPropertyOfType(receiver, node.text);
+	}
+	if (ts.isElementAccessExpression(node) || ts.isComputedPropertyName(node)) {
+		const key = state.getType(ts.isElementAccessExpression(node) ? node.argumentExpression : node.expression);
+		if (key.isStringLiteral() || key.isNumberLiteral()) {
+			return state.typeChecker.getTypeOfPropertyOfType(receiver, String(key.value));
+		}
+	}
+}
+
+export function hasSingleValueDeclaration(
+	state: TransformState,
+	signature: ts.Signature,
+	callee: ts.Node,
+	receiverType?: ts.Type,
+) {
+	const declaration = signature.declaration;
+	const original = ts.isFunctionLike(declaration) && getDeclarationSignature(state, declaration).getReturnType();
+	if (!original || isLuaTupleType(state)(original)) {
+		return false;
+	}
+	if (ts.isFunctionLikeDeclaration(declaration) || original.flags & ts.TypeFlags.IndexedAccess) {
+		return true;
+	}
+
+	// a member can inherit a lookup like Read<T[K]> through an ordinary type parameter
+	if (original.isTypeParameter()) {
+		const receiver = (
+			receiverType ?? (ts.isAccessExpression(callee) ? state.getType(callee.expression) : undefined)
+		)?.getNonNullableType();
+		if (receiver && ts.getObjectFlags(receiver) & ts.ObjectFlags.Reference) {
+			return getMemberType(state, (receiver as ts.TypeReference).target, callee)
+				?.getNonNullableType()
+				.getCallSignatures()
+				.some(s => s.declaration === declaration && s.getReturnType().flags & ts.TypeFlags.IndexedAccess);
+		}
+	}
+	return false;
+}
+
+function incompatibleReturns(state: TransformState, from: ts.Type, to: ts.Type) {
+	const tuple = isLuaTupleType(state);
+	return (
+		from !== to &&
+		!(from.flags & ts.TypeFlags.Never) &&
+		!(to.flags & (ts.TypeFlags.Void | ts.TypeFlags.Never | ts.TypeFlags.Any)) &&
+		tuple(from) !== tuple(to)
+	);
+}
+
+function incompatibleCallbackReturns(state: TransformState, from: ts.Type, to: ts.Type) {
+	if (from === to) {
+		return false;
+	}
+	const source = ts.singleOrUndefined(from.getNonNullableType().getCallSignatures());
+	const target = ts.singleOrUndefined(to.getNonNullableType().getCallSignatures());
+	return source && target && incompatibleReturns(state, source.getReturnType(), target.getReturnType());
+}
+
+function incompatibleSignatures(state: TransformState, source: ts.Signature, target: ts.Signature) {
+	const from = source.getReturnType();
+	const to = target.getReturnType();
+	if (incompatibleReturns(state, from, to) || incompatibleCallbackReturns(state, from, to)) {
+		return true;
+	}
+
+	// assigning a generic function can specialize it without a call or an explicit type argument
+	if (source.typeParameters && specializesTuple(state, from, to)) {
+		return true;
+	}
+
+	// callback arguments flow from the caller to the implementation
+	return source.parameters.some((_, i) => {
+		const parameter = state.typeChecker.getParameterType(source, i);
+		const argument = state.typeChecker.getParameterType(target, i);
+		return (
+			(source.typeParameters && parameter.isTypeParameter() && introducesTuple(state, parameter, argument)) ||
+			incompatibleCallbackReturns(state, argument, parameter)
+		);
+	});
+}
+
+function incompatibleCallback(state: TransformState, from: ts.Type, to: ts.Type) {
+	if (from === to) {
+		return false;
+	}
+
+	function compare(source: ReadonlyArray<ts.Signature>, target: ReadonlyArray<ts.Signature>) {
+		// one implementation must satisfy every overload, while a caller can select one matching overload
+		if (source.length === 1) {
+			return target.some(s => incompatibleSignatures(state, source[0], s));
+		}
+		return (
+			source.length > 1 && target.length === 1 && source.every(s => incompatibleSignatures(state, s, target[0]))
+		);
+	}
+
+	from = from.getNonNullableType();
+	const calls = from.getCallSignatures();
+	const constructors = from.getConstructSignatures();
+	if (calls.length === 0 && constructors.length === 0) {
+		return false;
+	}
+	to = to.getNonNullableType();
+	return compare(calls, to.getCallSignatures()) || compare(constructors, to.getConstructSignatures());
+}
+
+function isStructuredType(type: ts.Type) {
+	return (type.flags & ts.TypeFlags.StructuredType) !== 0;
+}
+
+function unwrapOptional(type: ts.Type) {
+	return type.isUnion() && type.types.some(isStructuredType) ? type.getNonNullableType() : type;
+}
+
+// bound expanding generics independently for each declaration
+const MAX_SPECIALIZATIONS_PER_DECLARATION = 8;
+
+// follow type arguments and anonymous results without expanding classes, interfaces or mapped types
+function specializesTuple(state: TransformState, source: ts.Type, target: ts.Type) {
+	const checked = new Map<ts.Symbol | ts.Type, Array<[ts.Type, ts.Type]>>();
+
+	function compareArgs(from: ReadonlyArray<ts.Type>, to: ReadonlyArray<ts.Type>) {
+		return from.some((arg, i) => to[i] && visit(arg, to[i]));
+	}
+
+	function visit(from: ts.Type, to: ts.Type): boolean {
+		if (from === to || from.flags & ts.TypeFlags.Never) {
+			return false;
+		}
+		if (introducesTuple(state, from, to)) {
+			return true;
+		}
+		from = unwrapOptional(from);
+		to = unwrapOptional(to);
+		if (!isStructuredType(from) || !isStructuredType(to)) {
+			return false;
+		}
+
+		// a recursive factory can produce infinitely many fresh types for a single declaration
+		const flags = ts.getObjectFlags(from);
+		const owner = (flags & ts.ObjectFlags.Reference ? from.aliasSymbol : from.symbol) ?? from;
+		const pairs = getOrSetDefault(checked, owner, () => []);
+		if (pairs.length >= MAX_SPECIALIZATIONS_PER_DECLARATION) {
+			return !!incompatibleCallbackReturns(state, from, to);
+		}
+		if (pairs.some(([a, b]) => a === from && b === to)) {
+			return false;
+		}
+		pairs.push([from, to]);
+
+		// match the same alternatives by declaration, since instantiation can reorder a union
+		if (from.isUnion() && to.isUnion() && from.types.length === to.types.length) {
+			const alternatives = new Map(to.types.map(t => [t.symbol, t]));
+			if (
+				alternatives.size === to.types.length &&
+				from.types.some(t => {
+					const other = t.symbol && alternatives.get(t.symbol);
+					return other && visit(t, other);
+				})
+			) {
+				return true;
+			}
+		}
+
+		// an alias like Api<T, K> = Box<T[K]> can hide a second substitution
+		if (
+			from.aliasSymbol === to.aliasSymbol &&
+			from.aliasTypeArguments &&
+			to.aliasTypeArguments &&
+			compareArgs(from.aliasTypeArguments, to.aliasTypeArguments)
+		) {
+			return true;
+		}
+
+		if (from.symbol === to.symbol && flags & ts.getObjectFlags(to) & ts.ObjectFlags.Reference) {
+			return compareArgs(getTypeArguments(state, from), getTypeArguments(state, to));
+		} else if (flags & ts.ObjectFlags.Anonymous) {
+			const before = ts.singleOrUndefined(from.getCallSignatures());
+			const after = ts.singleOrUndefined(to.getCallSignatures());
+			return before && after
+				? visit(before.getReturnType(), after.getReturnType())
+				: from.getProperties().some(p => {
+						// a plain data property never changes how many values are returned
+						const type = state.typeChecker.getTypeOfSymbol(p);
+						const resolved =
+							isStructuredType(type) && state.typeChecker.getTypeOfPropertyOfType(to, p.name);
+						return resolved && visit(type, resolved);
+					});
+		}
+		return false;
+	}
+
+	return visit(source, target);
+}
+
+export function validateTupleAssignment(state: TransformState, node: ts.Node, from: ts.Type, to: ts.Type) {
+	if (incompatibleCallback(state, from, to)) {
+		DiagnosticService.addDiagnosticWithCache(
+			node,
+			errors.noLuaTupleCallback(node),
+			state.multiTransformState.isReportedByNoLuaTupleCallback,
+		);
+	}
+}
+
+export function getDeclarationSignature(state: TransformState, node: ts.SignatureDeclaration) {
+	const signature = state.typeChecker.getSignatureFromDeclaration(node);
+	assert(signature);
+	return signature;
+}
+
+export function validateTupleDeclaration(state: TransformState, node: ts.FunctionLikeDeclaration) {
+	const checker = state.typeChecker;
+	const signature = getDeclarationSignature(state, node);
+	const type = signature.getReturnType();
+	const tuple = isLuaTupleType(state);
+	if (type.isUnion() && !tuple(type) && type.types.some(tuple)) {
+		DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(node));
+	}
+	if (ts.isAsyncFunction(node)) {
+		const awaited = checker.getAwaitedType(type);
+		if (awaited && tuple(awaited)) {
+			DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
+		}
+	}
+	if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && checker.isImplementationOfOverload(node)) {
+		if (
+			state
+				.getType(node)
+				.getCallSignatures()
+				.some(s => incompatibleSignatures(state, signature, s))
+		) {
+			DiagnosticService.addDiagnostic(errors.noLuaTupleCallback(node));
+		}
+	}
+}
+
+type TupleCall = ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression;
+
+export function validateTupleSignature(
+	state: TransformState,
+	node: TupleCall | ts.ExpressionWithTypeArguments,
+	signature: ts.Signature,
+) {
+	const target = signature.target;
+	const args = state.typeChecker.getTypeArgumentsForResolvedSignature(signature);
+	if (!target || !args) {
+		return true;
+	}
+	const parameters = target.typeParameters;
+	assert(parameters);
+	if (
+		args.some((arg, i) => {
+			const parameter = parameters[i];
+			const constraint = parameter.getConstraint();
+			return (
+				introducesTuple(state, parameter, arg) || (constraint && incompatibleCallback(state, arg, constraint))
+			);
+		}) ||
+		specializesTuple(state, target.getReturnType(), signature.getReturnType())
+	) {
+		DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
+		return false;
+	}
+	return true;
+}
+
+export function getValidatedSignature(state: TransformState, node: TupleCall) {
+	const signature = state.typeChecker.getResolvedSignature(node);
+	assert(signature);
+	if (validateTupleSignature(state, node, signature)) {
+		return signature;
+	}
+}

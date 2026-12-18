@@ -260,23 +260,18 @@ const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
 
 		const iteratorReturnIds = new Array<luau.TemporaryIdentifier>();
 
-		// get call signature of IterableFunction<T> which is `(): T`
-		// and get return type of call signature which is `T`
-		const luaTupleType = type.getCallSignatures()[0].getReturnType();
-		assert(
-			luaTupleType && luaTupleType.aliasTypeArguments && luaTupleType.aliasTypeArguments.length === 1,
-			"Incorrect LuaTuple<T> type arguments",
-		);
-		const tupleArgType = luaTupleType.aliasTypeArguments[0];
-		// if initializer is a variable declaration `for (const a of iter())`
-		// and LuaTuple has defined element amount, and no rest elements
-		// then use lua for-in loop, specifying all elements and putting them in table
+		// an alias may hide the LuaTuple type arguments and a bounded generic may have no fixed width
+		const result = type.getCallSignatures()[0].getReturnType();
+		const tupleType =
+			result.isIntersection() &&
+			result.types.find((part): part is ts.TupleTypeReference => state.typeChecker.isTupleType(part))?.target;
+
+		// a fixed-width tuple can use the native for-in loop
 		if (
 			ts.isVariableDeclarationList(initializer) &&
-			state.typeChecker.isTupleType(tupleArgType) &&
-			!((tupleArgType as ts.TupleTypeReference).target.combinedFlags & ts.ElementFlags.Variable)
+			tupleType &&
+			!(tupleType.combinedFlags & ts.ElementFlags.Variable)
 		) {
-			const tupleType = (tupleArgType as ts.TupleTypeReference).target;
 			assert(tupleType.labeledElementDeclarations);
 			for (let i = 0; i < tupleType.elementFlags.length; i++) {
 				let name = "element";

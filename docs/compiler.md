@@ -76,6 +76,60 @@ Luau treats `0` and `""` as truthy. Use the shared truthiness helpers for TypeSc
 index offsets; numeric keys on ordinary objects do not. Reuse the type and indexing helpers rather than applying
 either rule by syntax alone.
 
+### LuaTuple return types
+
+A function whose declared or inferred return type is `LuaTuple<Row>` returns multiple Luau values. A function
+returning `Row` returns one table. Storing a call result captures the values in a table. Destructuring, spreading,
+and forwarding a direct call can use the values directly, even if the TypeScript call is parenthesized.
+
+```ts
+type Row = [number, number];
+type Pair = LuaTuple<Row>;
+
+function pair(): Pair {
+	return $tuple(7, 8);
+}
+
+function capture<T>(value: T) {
+	return () => value;
+}
+
+const [a, b] = pair(); // two values
+const read = capture<Row>(pair()); // read() returns one table
+const rows = [1].map((): Row => pair()); // one table per item
+
+function forward<T extends unknown[]>(read: () => LuaTuple<T>): LuaTuple<T> {
+	return read();
+}
+```
+
+A generic implementation must know its return convention before the caller picks a type. Calling
+`capture(pair())` would give `T` the type `Pair`, promising two values from a closure that returns one table.
+A stored `const value = pair()` still infers `Pair`. Write `const value: Row = pair()` to pass it as ordinary
+generic data. Use the same ordinary tuple type for collection elements and async results.
+
+For multiple returns, write `LuaTuple<T>` in the signature or constrain the type parameter to `LuaTuple`.
+A constraint like `T extends number[]` still permits ordinary arrays.
+
+When migrating code to 3.1, check these boundaries.
+
+- Give callbacks and overloads the same return convention as their implementation. Use an explicit return type
+  on the arrow as in `map` above. Passing `pair` to `map<Row>` leaves its implementation unchanged.
+- Use `Row | undefined` for an optional table or `LuaTuple<[] | Row>` for zero or two returns.
+  `Pair | undefined` mixes two conventions in one return signature.
+- A generic lookup such as `() => T[K]` can hide a change in return convention. For a known multiple-return
+  callback, use a concrete signature like `() => Pair`, or `type Read<T> = () => T` and `Read<Pair>`.
+- Rebuild packages that expose these signatures along with their consumers. Older Luau can disagree with its
+  declarations. Assertions, structural assignments and inherited or mapped types can also hide a mismatch.
+  The compiler checks direct signatures and generic substitutions. It limits repeated expansion of the same
+  declaration, so deeply nested or recursive factories can hide a mismatch. Give exported callbacks explicit
+  signatures and test them from a consumer.
+
+Stored tuples use ordinary Luau tables. Once stored, trailing `nil` values can lose their count. Forward the call
+directly if that count matters. See [validateLuaTuple.ts](../src/TSTransformer/util/validateLuaTuple.ts) for the
+signature checks and [transformReturnStatement.ts](../src/TSTransformer/nodes/statements/transformReturnStatement.ts)
+for how the callee uses its signature.
+
 ## Strings
 
 Use [createStringFromLiteral.ts](../src/TSTransformer/util/createStringFromLiteral.ts) for source literals, including

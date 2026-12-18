@@ -164,9 +164,9 @@ export function transformOptimizedArrayAssignmentPattern(
 	state: TransformState,
 	prereqs: Prereqs,
 	assignmentPattern: ts.ArrayLiteralExpression,
-	rhs: luau.Expression | luau.List<luau.Expression>,
+	rhs: luau.List<luau.Expression>,
 ) {
-	const expressions = luau.list.isList(rhs) ? luau.list.toArray(rhs) : [rhs];
+	const expressions = luau.list.toArray(rhs);
 	const targets = assignmentPattern.elements.map((element, i) =>
 		transformDestination(state, element, expressions[i]),
 	);

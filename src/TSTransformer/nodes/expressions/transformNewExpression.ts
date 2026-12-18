@@ -5,6 +5,7 @@ import { transformExpression } from "TSTransformer/nodes/expressions/transformEx
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { getFirstConstructSymbol } from "TSTransformer/util/types";
+import { getValidatedSignature } from "TSTransformer/util/validateLuaTuple";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import ts from "typescript";
 
@@ -19,6 +20,7 @@ export function transformNewExpression(state: TransformState, prereqs: Prereqs, 
 		}
 	}
 
+	getValidatedSignature(state, node);
 	const expression = convertToIndexableExpression(transformExpression(state, prereqs, node.expression));
 	const args = node.arguments ? ensureTransformOrder(state, prereqs, node.arguments) : [];
 	return luau.call(luau.property(expression, "new"), args);

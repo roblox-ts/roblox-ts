@@ -1,74 +1,64 @@
 import luau from "@roblox-ts/luau-ast";
+import { errors } from "Shared/diagnostics";
 import { TransformState } from "TSTransformer";
-import { arrayBindingPatternContainsHoists } from "TSTransformer/util/arrayBindingPatternContainsHoists";
-import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
-import { skipUpwards } from "TSTransformer/util/traversal";
+import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
+import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
+import { skipDownwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
+import { getValidatedSignature, hasSingleValueDeclaration } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
-function shouldWrapLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
-	if (!luau.isCall(exp)) {
-		return true;
+export function wrapReturnIfLuaTuple(
+	state: TransformState,
+	node: ts.CallExpression | ts.TaggedTemplateExpression,
+	exp: luau.Expression,
+	isMacro = false,
+) {
+	const signature = getValidatedSignature(state, node);
+	if (!signature) {
+		return exp;
+	}
+	let type = state.typeChecker.getNonOptionalType(signature.getReturnType());
+	const tuple = isLuaTupleType(state);
+
+	// an optional receiver can skip the call without changing the callee's return convention
+	if (ts.isOptionalChain(node) && type.isUnion() && type.types.some(tuple)) {
+		const signatures = state.getType(node.expression).getNonNullableType().getCallSignatures();
+		const target = signatures.find(s => s.declaration === signature.declaration);
+		if (target && tuple(target.getReturnType())) {
+			type = target.getReturnType();
+		}
 	}
 
-	const child = skipUpwards(node);
-	const parent = child.parent;
-
-	// `foo();`
-	if (ts.isExpressionStatement(parent)) {
-		return false;
+	if (!tuple(type)) {
+		if (type.isUnion() && type.types.some(tuple)) {
+			if (isMacro) {
+				// a missing table.remove result must still supply a single nil
+				if (luau.isCall(exp) && !isUsedAsStatement(node)) {
+					return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: exp });
+				}
+				return exp;
+			}
+			DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(node));
+		}
+		return exp;
 	}
 
-	// if part of for statement definition, except if used as the condition
-	if (ts.isForStatement(parent) && parent.condition !== child) {
-		return false;
+	const callee = skipDownwards(ts.isCallExpression(node) ? node.expression : node.tag);
+	if (!luau.isCall(exp) || hasSingleValueDeclaration(state, signature, callee)) {
+		DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
+		return exp;
 	}
 
-	// `const [a] = foo()`
-	if (
-		ts.isVariableDeclaration(parent) &&
-		ts.isArrayBindingPattern(parent.name) &&
-		!arrayBindingPatternContainsHoists(state, parent.name) &&
-		!arrayLikeExpressionContainsSpread(parent.name) &&
-		node.questionDotToken === undefined
-	) {
-		return false;
-	}
-
-	// `[a] = foo()`
-	if (
-		ts.isAssignmentExpression(parent) &&
-		ts.isArrayLiteralExpression(parent.left) &&
-		!arrayLikeExpressionContainsSpread(parent.left) &&
-		node.questionDotToken === undefined
-	) {
-		return false;
-	}
-
-	// `foo()[n]`
-	if (ts.isElementAccessExpression(parent) && parent.questionDotToken === undefined) {
-		return false;
-	}
-
-	// `return foo()`
-	if (ts.isReturnStatement(parent)) {
-		return false;
-	}
-
-	// `void foo()`
-	if (ts.isVoidExpression(parent)) {
-		return false;
-	}
-
-	return true;
+	// tuple consumers can use the array members directly without materializing a table
+	return luau.array([exp]);
 }
 
-export function wrapReturnIfLuaTuple(state: TransformState, node: ts.CallExpression, exp: luau.Expression) {
-	if (
-		isLuaTupleType(state)(state.typeChecker.getNonNullableType(state.getType(node))) &&
-		shouldWrapLuaTuple(state, node, exp)
-	) {
-		return luau.array([exp]);
+export function getTupleCall(value: luau.Expression) {
+	if (luau.isArray(value) && luau.list.isNonEmpty(value.members) && value.members.head === value.members.tail) {
+		const call = value.members.head.value;
+		if (luau.isCall(call)) {
+			return call;
+		}
 	}
-	return exp;
 }

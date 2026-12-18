@@ -5,13 +5,12 @@ exports[`captures all tuple returns before a conflicting index 1`] = `
 	log()
 	return 7, 8
 end
-local _exp = { pair() }
-local value = _exp[key() + 1]
+local value = ({ pair() })[key() + 1]
 return nil
 "
 `;
 
-exports[`preserves the existing convention for calls with ambiguous returns 1`] = `
+exports[`distinguishes a stored pair from a forwarded multiple return 1`] = `
 "local function pair()
 	return 7, 8
 end
@@ -27,7 +26,7 @@ return nil
 "
 `;
 
-exports[`selects tuple returns directly when the index can run first 1`] = `
+exports[`selects constant tuple indices directly and uses a table for dynamic indices 1`] = `
 "local function pair()
 	return 7, 8
 end
@@ -36,10 +35,10 @@ local first = (pair())
 local second = (select(2, pair()))
 local _original = i
 i += 1
-local dynamic = (select(_original + 1, pair()))
+local dynamic = ({ pair() })[_original + 1]
 local _original_1 = i
 i += 1
-local bare = (select(_original_1 + 1, pair()))
+local bare = ({ pair() })[_original_1 + 1]
 return nil
 "
 `;

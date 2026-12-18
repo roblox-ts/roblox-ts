@@ -59,12 +59,14 @@ const MapConstructor: ConstructorMacro = (state, prereqs, node) => {
 	}
 	const arg = node.arguments[0];
 	const transformed = transformExpression(state, prereqs, arg);
-	if (luau.isArray(transformed) && luau.list.every(transformed.members, member => luau.isArray(member))) {
+	// a pair from a multiple-return call has one expression even though it produces two values
+	if (
+		luau.isArray(transformed) &&
+		luau.list.every(transformed.members, member => luau.isArray(member) && luau.list.size(member.members) === 2)
+	) {
 		const elements = luau.list.toArray(transformed.members).map(e => {
-			// non-null and type assertion because array will always have 2 members,
-			// due to map constructor typing
 			assert(luau.isArray(e) && luau.list.isNonEmpty(e.members));
-			return [e.members.head.value, e.members.head.next!.value] as [luau.Expression, luau.Expression];
+			return [e.members.head.value, e.members.tail.value] as [luau.Expression, luau.Expression];
 		});
 		return luau.map(elements);
 	} else {

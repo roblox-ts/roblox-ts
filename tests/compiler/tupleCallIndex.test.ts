@@ -11,13 +11,13 @@ it("captures all tuple returns before a conflicting index", () => {
 	expect(output).toMatchSnapshot();
 });
 
-it("preserves the existing convention for calls with ambiguous returns", () => {
+it("distinguishes a stored pair from a forwarded multiple return", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		function pair(): Pair { return $tuple(7, 8); }
 		function keep<T>(value: T): T { return value; }
-		function read(): Pair { return keep(pair()); }
-		declare function invoke<T>(callback: () => T): T;
+		function read(): [number, number] { return keep<[number, number]>(pair()); }
+		declare function invoke<T extends Pair>(callback: () => T): T;
 		const stored = (read())[1];
 		const forwarded = invoke(pair)[1];
 	`);
@@ -25,7 +25,7 @@ it("preserves the existing convention for calls with ambiguous returns", () => {
 	expect(output).toMatchSnapshot();
 });
 
-it("selects tuple returns directly when the index can run first", () => {
+it("selects constant tuple indices directly and uses a table for dynamic indices", () => {
 	const output = createTestProject().compileSource(`
 		function pair(): LuaTuple<[number, number]> { return $tuple(7, 8); }
 		let i = 0;

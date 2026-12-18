@@ -6,14 +6,15 @@ import { isMethod, isMethodFromType } from "TSTransformer/util/isMethod";
 import { isValidMethodIndexWithoutCall } from "TSTransformer/util/isValidMethodIndexWithoutCall";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import { walkTypes } from "TSTransformer/util/types";
+import { validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
-function hasCallSignatures(type: ts.Type) {
-	let hasCallSignatures = false;
+function hasSignatures(type: ts.Type, includeConstructors = false) {
+	let found = false;
 	walkTypes(type, t => {
-		hasCallSignatures ||= t.getCallSignatures().length > 0;
+		found ||= t.getCallSignatures().length > 0 || (includeConstructors && t.getConstructSignatures().length > 0);
 	});
-	return hasCallSignatures;
+	return found;
 }
 
 function isZeroParameterFunction(state: TransformState, node: ts.Node) {
@@ -55,7 +56,8 @@ function isZeroParameterFunction(state: TransformState, node: ts.Node) {
 }
 
 function validateTypes(state: TransformState, node: ts.Node, baseType: ts.Type, assignmentType: ts.Type) {
-	if (hasCallSignatures(baseType) && hasCallSignatures(assignmentType)) {
+	validateTupleAssignment(state, node, baseType, assignmentType);
+	if (hasSignatures(baseType) && hasSignatures(assignmentType)) {
 		const assignmentIsMethod = isMethodFromType(state, node, assignmentType);
 		if (isMethodFromType(state, node, baseType) !== assignmentIsMethod) {
 			if (assignmentIsMethod) {
@@ -73,13 +75,26 @@ function validateTypes(state: TransformState, node: ts.Node, baseType: ts.Type, 
 }
 
 export function validateMethodExpression(state: TransformState, node: ts.Expression, type: ts.Type) {
-	const parent = skipUpwards(node).parent;
+	const outer = skipUpwards(node);
+	const parent = outer.parent;
 	// object literal members are checked together with their contextual property types
-	if (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || !hasCallSignatures(type)) {
+	if (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || !hasSignatures(type, true)) {
 		return;
 	}
 
 	const contextualType = state.typeChecker.getContextualType(node);
+	if (!contextualType && outer === node) {
+		// inference can silently widen a multiple-return callback to an ordinary callback
+		if (ts.isConditionalExpression(parent) && parent.condition !== node) {
+			validateTupleAssignment(state, node, type, state.getType(parent));
+		} else if (ts.isArrayLiteralExpression(parent)) {
+			const array = state.getType(parent);
+			const element = array.getNumberIndexType();
+			if (element && !state.typeChecker.isTupleType(array)) {
+				validateTupleAssignment(state, node, type, element);
+			}
+		}
+	}
 	if (contextualType && contextualType !== type) {
 		const expression = skipDownwards(node);
 		// method extraction already reports why this value cannot be used as a callback
