@@ -1,0 +1,66 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`bounds the expansion of recursive generic results 1`] = `
+"local function create(value)
+	local child = {
+		read = function()
+			return value
+		end,
+	}
+	return {
+		left = child,
+		right = child,
+		next = function()
+			return create({ value })
+		end,
+	}
+end
+local obj = create(1)
+local items = list(1)
+return nil
+"
+`;
+
+exports[`captures a stored call once and forwards multiple returns directly 1`] = `
+"local function pair()
+	return 7, 8
+end
+local function capture(value)
+	return function()
+		return value
+	end
+end
+local function forward()
+	return pair()
+end
+local function toRow()
+	return { pair() }
+end
+local row = capture({ pair() })()
+local a, b = pair()
+local x
+local y
+x, y = pair()
+print(pair())
+pair()
+pair()
+local literal = {
+	[1] = 2,
+}
+local _map = {}
+for _, _v in { { pair() } } do
+	_map[_v[1]] = _v[2]
+end
+local computed = _map
+pair()
+print(unpack({ 7 }))
+return nil
+"
+`;
+
+exports[`checks the constructor independently of a method call signature 1`] = `
+"local C = both
+C.new()
+return nil
+"
+`;

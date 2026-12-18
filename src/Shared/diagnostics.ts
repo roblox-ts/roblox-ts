@@ -137,9 +137,6 @@ export const errors = {
 	noNamespaceMerging: error("Namespace merging is not supported!"),
 	noFunctionExpressionName: error("Function expression names are not supported!"),
 	noPrecedingSpreadElement: error("Spread element must come last in a list of arguments!"),
-	noLuaTupleDestructureAssignmentExpression: error(
-		"Cannot destructure LuaTuple<T> expression outside of an ExpressionStatement!",
-	),
 	noExportAssignmentLet: error("Cannot use `export =` on a `let` variable!", suggestion("Use `const` instead.")),
 	noGlobalThis: error("`globalThis` is not supported!"),
 	noArguments: error("`arguments` is not supported!"),
@@ -260,6 +257,24 @@ export const errors = {
 			`Invalid Rojo configuration. $path fields should be relative to out directory.`,
 			suggestion(`Change the value of $path from "${partitionPath}" to "${suggestedPath}".`),
 		),
+	noLuaTupleTypeArgument: error(
+		"This generic expects one value, but LuaTuple represents multiple returns.",
+		suggestion(
+			"Use an ordinary tuple type for stored data or constrain the type parameter to LuaTuple for multiple returns.",
+		),
+	),
+	noLuaTupleCallback: error(
+		"These signatures disagree on how a LuaTuple is passed or returned.",
+		suggestion(
+			"Use LuaTuple for multiple returns on both signatures, or return an ordinary tuple from a wrapper like (): [number, number] => pair().",
+		),
+	),
+	noMixedLuaTupleReturn: error(
+		"A function cannot return both a LuaTuple and a single value.",
+		suggestion(
+			"Use an ordinary tuple for stored data, e.g. [number, number] | undefined, or put the union inside LuaTuple for multiple returns.",
+		),
+	),
 	noMixedStringIndex: error(
 		"Cannot index a type containing both strings and other types!",
 		suggestion("Narrow the value to a string or a non-string type before indexing."),

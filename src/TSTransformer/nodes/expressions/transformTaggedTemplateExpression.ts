@@ -4,6 +4,7 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { wrapReturnIfLuaTuple } from "TSTransformer/util/wrapReturnIfLuaTuple";
 import ts from "typescript";
 
 export function transformTaggedTemplateExpression(
@@ -11,23 +12,23 @@ export function transformTaggedTemplateExpression(
 	prereqs: Prereqs,
 	node: ts.TaggedTemplateExpression,
 ) {
-	const tagExp = transformExpression(state, prereqs, node.tag);
+	const tag = convertToIndexableExpression(transformExpression(state, prereqs, node.tag));
+	const strings = new Array<luau.Expression>();
+	let expressions: Array<luau.Expression> = [];
 
 	if (ts.isTemplateExpression(node.template)) {
-		const strings = new Array<luau.Expression>();
 		strings.push(luau.string(node.template.head.text));
 		for (const templateSpan of node.template.templateSpans) {
 			strings.push(luau.string(templateSpan.literal.text));
 		}
 
-		const expressions = ensureTransformOrder(
+		expressions = ensureTransformOrder(
 			state,
 			prereqs,
 			node.template.templateSpans.map(templateSpan => templateSpan.expression),
 		);
-
-		return luau.call(convertToIndexableExpression(tagExp), [luau.array(strings), ...expressions]);
 	} else {
-		return luau.call(convertToIndexableExpression(tagExp), [luau.array([luau.string(node.template.text)])]);
+		strings.push(luau.string(node.template.text));
 	}
+	return wrapReturnIfLuaTuple(state, node, luau.call(tag, [luau.array(strings), ...expressions]));
 }

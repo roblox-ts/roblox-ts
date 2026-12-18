@@ -1,6 +1,8 @@
 import luau from "@roblox-ts/luau-ast";
+import { getTupleCall } from "TSTransformer/util/wrapReturnIfLuaTuple";
 
 export function wrapExpressionStatement(node: luau.Expression): luau.List<luau.Statement> {
+	node = getTupleCall(node) ?? node;
 	if (luau.isTemporaryIdentifier(node) || luau.isNone(node)) {
 		return luau.list.make();
 	} else if (luau.isCall(node)) {

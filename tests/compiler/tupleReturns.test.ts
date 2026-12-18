@@ -1,0 +1,248 @@
+import { DiagnosticFactory, errors, getDiagnosticId } from "Shared/diagnostics";
+import { DiagnosticError } from "Shared/errors/DiagnosticError";
+
+import { createTestProject } from "./createTestProject";
+
+const project = createTestProject();
+const prelude = `
+	type Row = [number, number];
+	type Pair = LuaTuple<Row>;
+	function pair(): Pair { return $tuple(7, 8); }
+	function capture<T>(value: T) { return () => value; }
+`;
+
+it("captures a stored call once and forwards multiple returns directly", () => {
+	const output = project.compileSource(`${prelude}
+		function forward(): Pair { return (pair()); }
+		function toRow(): Row { return pair(); }
+		const row = capture<Row>(pair())();
+		const [a, b] = pair();
+		let x: number, y: number;
+		[x, y] = (pair());
+		print(...pair());
+		const [] = pair();
+		[] = pair();
+		const literal = new Map([[1, 2]]);
+		const computed = new Map([pair()]);
+		identity(pair());
+		print(...([7] as LuaTuple<[number]>));
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it("bounds the expansion of recursive generic results", () => {
+	const output = project.compileSource(`
+		function create<T>(value: T) {
+			const child = { read: () => value };
+			return { left: child, right: child, next: () => create([value]) };
+		}
+
+		const obj = create(1);
+
+		type List<T> = List<[T]>[];
+		declare function list<T>(value: T): List<T>;
+		const items = list(1);
+	`);
+	expect(output).toMatchSnapshot();
+});
+
+it("checks the constructor independently of a method call signature", () => {
+	const output = project.compileSource(`
+		interface Both {
+			(this: object): number;
+			new (): [number, number];
+		}
+		declare const both: Both;
+		const C: new () => [number, number] = both;
+		new C();
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+function expectDiagnostic(source: string, expected: DiagnosticFactory) {
+	try {
+		project.compileSource(prelude + source);
+		throw new Error("Expected a LuaTuple diagnostic");
+	} catch (error) {
+		if (!(error instanceof DiagnosticError)) {
+			throw error;
+		}
+		expect(error.diagnostics.map(getDiagnosticId)).toEqual([expected.id]);
+	}
+}
+
+it.each([
+	["an inferred type argument", "capture(pair());"],
+	["an explicit type argument", "capture<Pair>(pair());"],
+	["a specialized function", "const fn = capture<Pair>;"],
+	["an array constraint", "function hold<T extends number[]>(v: T) { return v; } hold(pair());"],
+	["a specialized constructor", "class Box<T> { constructor(public value: T) {} } export const C = Box<Pair>;"],
+	[
+		"a specialized lookup signature",
+		`
+		type Read<T> = () => T;
+		type Get<T, K extends keyof T> = Read<T[K]>;
+		function make<T, K extends keyof T>(v: T, k: K): Get<T, K> { return () => v[k]; }
+		export const read = make({ p: pair() }, "p");
+		`,
+	],
+	[
+		"a stored generic inside multiple returns",
+		`
+		interface Box<T> { read(): T }
+		declare function make<T>(value: T): LuaTuple<[Box<T>]>;
+		function bind<T, K extends keyof T>(v: T, k: K) { return make(v[k]); }
+		const [box] = bind({ p: pair() }, "p");
+		`,
+	],
+	[
+		"a projected callback after a sibling uses the same factory",
+		`
+		function read<T, K extends keyof T>(v: T, k: K) { return () => v[k]; }
+		function make<T, A extends keyof T, B extends keyof T>(v: T, a: A, b: B) {
+			return { one: read(v, a), two: read(v, b) };
+		}
+		export const api = make({ p: pair(), n: 1 }, "n", "p");
+		`,
+	],
+	[
+		"an alias with a projected type argument",
+		`
+		interface Box<T> { read(): T }
+		type Api<T, K extends keyof T> = Box<Box<T[K]>>;
+		declare function make<T, K extends keyof T>(v: T, key: K): Api<T, K>;
+		const box = make({ p: pair() }, "p");
+		`,
+	],
+	[
+		"an exported callback extracted from a generic interface",
+		`
+		interface Api<T, K extends keyof T> { read: () => T[K] }
+		declare const api: Api<{ p: Pair }, "p">;
+		export const { read: get } = api;
+		`,
+	],
+	[
+		"a projected callback in a discriminated union",
+		`
+		function make<T, K extends keyof T>(v: T, k: K, ok: boolean) {
+			if (ok) { return { ok: true as const, read: () => v[k] }; }
+			return { ok: false as const };
+		}
+		export const api = make({ p: pair() }, "p", true);
+		`,
+	],
+	["a constructor", "class Box<T> { constructor(public value: T) {} } new Box(pair());"],
+	["a native handler", "xpcall(() => 1, pair);"],
+	["an array map", "[1].map(pair);"],
+	["a filtered map", "[1].mapFiltered(() => pair());"],
+	["a reducer", "[pair()].reduce((a, b) => a);"],
+	["a callback constraint", "function read<F extends () => Row>(f: F) { return f(); } read(pair);"],
+	["an async function", "const read = async () => pair();"],
+	[
+		"a projected callback",
+		`
+		function get<T, K extends keyof T>(obj: T, k: K) { return { child: { read: () => obj[k] } }; }
+		export const api = get({ p: pair() }, "p");
+		`,
+	],
+	[
+		"an optional callback",
+		`
+		function get<T, K extends keyof T>(obj: T, k: K) { return { read: true ? () => obj[k] : undefined }; }
+		export const api = get({ p: pair() }, "p");
+		`,
+	],
+])("rejects %s", (_, source) => {
+	expectDiagnostic(source, errors.noLuaTupleTypeArgument);
+});
+
+it.each([
+	["a method call", "read(): T", "print((api.read())[1]);"],
+	["a grouped computed call", "read(): T", "print(((api[name])())[1]);"],
+	["a default binding", "read?: () => T", "export const { read: get = pair } = api;"],
+	["a computed binding", "read?: () => T", "export const { [name]: get } = api;"],
+])("checks inherited lookup types in %s", (_, member, use) => {
+	expectDiagnostic(
+		`
+		interface Box<T> { ${member} }
+		interface Api<T, K extends keyof T> extends Box<T[K]> {}
+		declare const api: Api<{ p: Pair }, "p">;
+		const name = "read";
+		${use}
+	`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
+	["an implicitly specialized parameter", "function show<T>(v: T) { print(v); } const fn: (v: Pair) => void = show;"],
+	["a specialized generic with a narrower type parameter", "const fn: <T extends Pair>(p: T) => () => T = capture;"],
+	[
+		"an implicitly specialized constructor",
+		`
+		class Box<T> { constructor(public value: T) {} }
+		const C: new (value: Pair) => { value: Pair } = Box;
+		`,
+	],
+	[
+		"an optional generic constructor",
+		`
+		class Box<T> {
+			constructor(private value: T) {}
+			read() { return this.value; }
+		}
+		declare function load(): typeof Box | undefined;
+		const C: (new (value: Pair) => { read(): Pair }) | undefined = load();
+		`,
+	],
+	[
+		"a constructor with a separate call signature",
+		"interface Both { (): Row; new (): Pair } declare const both: Both; const C: new () => Row = both;",
+	],
+	["a callback returning multiple values", "[1].map<Row>(pair);"],
+	["a mismatched satisfies check", "const fn = pair satisfies () => Row;"],
+	["a grouped callback only once", "const fn: () => Row = ((pair));"],
+	["an overloaded callback", "interface Read { (): Row; (s: string): Pair } const f: Read = pair;"],
+	[
+		"inferred callbacks from different return statements",
+		`
+		function read(): Row { return [3, 4]; }
+		function choose(first: boolean) {
+			if (first) { return pair; }
+			return read;
+		}
+		`,
+	],
+	[
+		"an overloaded callback parameter",
+		`
+		function show(fn: () => Pair): number;
+		function show(fn: () => Row): number { return fn()[1]; }
+		print(show(pair));
+		`,
+	],
+	["an inferred callback array", "const fns = [pair, (): Row => pair()];"],
+	["a conditional callback", "const fn = true as boolean ? pair : (): Row => pair();"],
+	["a returned callback", "const fn: (p: Pair) => () => Pair = capture;"],
+	[
+		"a callback factory",
+		`
+		function box<T>(p: T) { return { read: () => p }; }
+		const fn: (p: Pair) => { read: () => Pair } = box;
+		`,
+	],
+	["an overload", "function read(): Pair; function read(): Row { return pair(); }"],
+	["an overloaded factory", "function get(v: Pair): () => Pair; function get<T>(v: T) { return () => v; }"],
+])("rejects %s", (_, source) => {
+	expectDiagnostic(source, errors.noLuaTupleCallback);
+});
+
+it.each([
+	["a mixed return", "function read(): Pair | undefined { return pair(); }"],
+	["an external mixed return", "declare function read(): Pair | undefined; read();"],
+])("rejects %s", (_, source) => {
+	expectDiagnostic(source, errors.noMixedLuaTupleReturn);
+});

@@ -44,12 +44,12 @@ export = () => {
 		expect(read(undefined)).to.equal(undefined);
 	});
 
-	it("should preserve the existing calling convention for narrowed nullable tuples", () => {
+	it("should return one table for a nullable tuple", () => {
 		type Pair = LuaTuple<[number, number]>;
-		function pair(): Pair | undefined {
+		function pair(): [number, number] | undefined {
 			return $tuple(7, 8);
 		}
-		function stored(value: Pair, enabled: boolean): Pair | undefined {
+		function stored(value: Pair, enabled: boolean): [number, number] | undefined {
 			return enabled ? value : undefined;
 		}
 
@@ -103,12 +103,12 @@ export = () => {
 		expect((choose(true))[1]).to.equal(4);
 	});
 
-	it("should preserve a stored table behind a concrete tuple signature", () => {
+	it("should keep a stored pair distinct from multiple returns", () => {
 		type Pair = LuaTuple<[number, number]>;
 		function pair(): Pair {
 			return $tuple(7, 8);
 		}
-		function keep<T>(value: T): T {
+		function keep<T extends Pair>(value: T): T {
 			return value;
 		}
 		function read(raw: boolean): Pair {
@@ -121,13 +121,14 @@ export = () => {
 			return () => value;
 		}
 
-		const stored: () => Pair = capture(pair());
+		type Row = [number, number];
+		const stored = capture<Row>(pair());
 		// prettier-ignore
 		expect((read(false))[1]).to.equal(8);
 		// prettier-ignore
 		expect((stored())[1]).to.equal(8);
 		// prettier-ignore
-		expect((capture(pair())())[1]).to.equal(8);
+		expect((capture<Row>(pair())())[1]).to.equal(8);
 	});
 
 	it("should select forwarded returns through an indexed access type", () => {
@@ -135,16 +136,16 @@ export = () => {
 		function pair(): Pair {
 			return $tuple(7, 8);
 		}
-		function invoke<T, K extends keyof T>(fn: () => T[K]): T[K] {
+		function invoke<T extends Record<K, unknown[]>, K extends keyof T>(fn: () => LuaTuple<T[K]>): LuaTuple<T[K]> {
 			return fn();
 		}
 
-		expect(invoke<{ pair: Pair }, "pair">(pair)[1]).to.equal(8);
+		expect(invoke<{ pair: [number, number] }, "pair">(pair)[1]).to.equal(8);
 	});
 
 	it("should preserve a table first element when unpack drops a trailing nil", () => {
 		type Values = LuaTuple<[number[], number | undefined]>;
-		function invoke<T>(fn: () => T): T {
+		function invoke<T extends Values>(fn: () => T): T {
 			return fn();
 		}
 		function pair(): Values {

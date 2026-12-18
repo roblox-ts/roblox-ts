@@ -17,7 +17,6 @@ import { checkVariableHoist } from "TSTransformer/util/checkVariableHoist";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { copyValueFacts, getCallEffects, isConstantReference } from "TSTransformer/util/evaluation/facts";
 import { isSymbolMutable } from "TSTransformer/util/isSymbolMutable";
-import { isLuaTupleType } from "TSTransformer/util/types";
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import { wrapExpressionStatement } from "TSTransformer/util/wrapExpressionStatement";
@@ -76,7 +75,7 @@ export function transformVariable(
 function transformOptimizedArrayBindingPattern(
 	state: TransformState,
 	bindingPattern: ts.ArrayBindingPattern,
-	rhs: luau.Expression | luau.List<luau.Expression>,
+	rhs: luau.List<luau.Expression>,
 ) {
 	const ids = luau.list.make<luau.AnyIdentifier>();
 	const bindingStatements = luau.list.make<luau.Statement>();
@@ -175,13 +174,6 @@ export function transformVariableDeclaration(
 
 		if (ts.isArrayBindingPattern(name)) {
 			if (
-				luau.isCall(value) &&
-				isLuaTupleType(state)(state.getType(node.initializer)) &&
-				!arrayBindingPatternContainsHoists(state, name) &&
-				!arrayLikeExpressionContainsSpread(name)
-			) {
-				luau.list.pushList(statements, transformOptimizedArrayBindingPattern(state, name, value));
-			} else if (
 				luau.isArray(value) &&
 				!luau.list.isEmpty(value.members) &&
 				// we can't localize multiple variables at the same time if any of them are hoisted

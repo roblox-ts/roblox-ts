@@ -55,18 +55,18 @@ export = () => {
 			index = 1;
 			return $tuple(7, 8);
 		}
-		function invoke<T, K extends keyof T>(fn: () => T[K]): T[K] {
+		function invoke<T extends Record<K, unknown[]>, K extends keyof T>(fn: () => LuaTuple<T[K]>): LuaTuple<T[K]> {
 			return fn();
 		}
 
-		const second = invoke<{ pair: Pair }, "pair">(pair)[index++];
+		const second = invoke<{ pair: [number, number] }, "pair">(pair)[index++];
 		expect(second).to.equal(8);
 		expect(index).to.equal(2);
 	});
 
-	it("should preserve the first return when capturing a narrowed nullable tuple call", () => {
+	it("should preserve the first element when capturing a narrowed nullable table", () => {
 		let index = 0;
-		function maybe(): LuaTuple<[number, number]> | undefined {
+		function maybe(): [number, number] | undefined {
 			index = 0;
 			return $tuple(7, 8);
 		}
@@ -82,7 +82,7 @@ export = () => {
 		function pair(): LuaTuple<[number, number]> {
 			return $tuple(7, 8);
 		}
-		function forward<T>(_fallback: T, callback: () => T): T {
+		function forward<T extends LuaTuple<[number, number]>>(_fallback: T, callback: () => T): T {
 			index = 0;
 			return callback();
 		}
@@ -99,7 +99,7 @@ export = () => {
 			index = 0;
 			return $tuple([7]);
 		}
-		function forward<T>(fn: () => T): T {
+		function forward<T extends LuaTuple<[number[]]>>(fn: () => T): T {
 			return fn();
 		}
 
@@ -115,10 +115,10 @@ export = () => {
 			index = 1;
 			return $tuple(7, 8);
 		}
-		function forward<T>(fn: () => T): () => T {
+		function forward<T extends LuaTuple<[number, number]>>(fn: () => T): () => T {
 			return () => fn();
 		}
-		class Lazy<T> {
+		class Lazy<T extends LuaTuple<[number, number]>> {
 			constructor(private readonly read: () => T) {}
 
 			get(): T {
@@ -345,16 +345,16 @@ export = () => {
 		expect(hasRun1).to.equal(true);
 	});
 
-	it("should support indexing nullable LuaTuple elements", () => {
-		function foo(): LuaTuple<[number, string]> | undefined {
+	it("should support indexing nullable tuple tables", () => {
+		function foo(): [number, string] | undefined {
 			return [1, "2"] as LuaTuple<[number, string]>;
 		}
 
-		function bar(): LuaTuple<[number, string]> | undefined {
+		function bar(): [number, string] | undefined {
 			return undefined;
 		}
 
-		function fnTuple(): LuaTuple<[number, () => LuaTuple<[string, () => number]>]> | undefined {
+		function fnTuple(): [number, () => LuaTuple<[string, () => number]>] | undefined {
 			return $tuple(1, () => $tuple("2", () => 3));
 		}
 

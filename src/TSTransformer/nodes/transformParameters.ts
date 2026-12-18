@@ -8,6 +8,7 @@ import { transformInitializer } from "TSTransformer/nodes/transformInitializer";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
+import { validateTupleDeclaration } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 /**
@@ -47,7 +48,9 @@ function optimizeArraySpreadParameter(
 	}
 }
 
-export function transformParameters(state: TransformState, node: ts.SignatureDeclarationBase) {
+export function transformParameters(state: TransformState, node: ts.FunctionLikeDeclaration) {
+	validateTupleDeclaration(state, node);
+
 	const parameters = luau.list.make<luau.AnyIdentifier>();
 	const statements = luau.list.make<luau.Statement>();
 	let hasDotDotDot = false;

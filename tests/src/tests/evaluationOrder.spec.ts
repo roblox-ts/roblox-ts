@@ -201,7 +201,7 @@ export = () => {
 			return selected + assigned;
 		}
 		const badIndex = 0 / 0;
-		const [success] = pcall(() => observe(values()[badIndex], (value = 1)));
+		const [success] = pcall(() => observe(select(badIndex, ...values())[0] as number, (value = 1)));
 		expect(success).to.equal(false);
 		expect(value).to.equal(0);
 	});
