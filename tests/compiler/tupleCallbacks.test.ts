@@ -1,13 +1,13 @@
 import { createTestProject } from "./createTestProject";
 
-it("collects named callback returns and emits inline callbacks as single values", () => {
+it("collects multiple returns in explicit callbacks and keeps stored results intact", () => {
 	const output = createTestProject().compileSource(`
 		type Pair = LuaTuple<[number, number]>;
 		declare const keys: number[];
 		declare const pairs: Map<number, Pair>;
 		declare const pair: Pair;
 		function read(key: number): Pair { return pairs.get(key)!; }
-		export const rows = keys.map(read);
+		export const rows = keys.map(key => read(key));
 		export const filtered = keys.mapFiltered(key => read(key));
 		export const reduced = keys.reduce((prev, key) => pairs.get(key)!, pair);
 	`);

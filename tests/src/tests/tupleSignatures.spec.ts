@@ -51,20 +51,19 @@ export = () => {
 			return result;
 		}
 		function collect(fn: () => Pair) {
-			return [1].map(fn)[0][1];
+			return [1].map(() => fn())[0][1];
 		}
 		expect(collect(pair)).to.equal(8);
 		const samePair: () => Pair = pair;
 		expect(samePair).to.equal(pair);
 		// prettier-ignore
-		expect([1].map((pair))[0][1]).to.equal(8);
-		// prettier-ignore
 		expect([1].map((() => pair()))[0][1]).to.equal(8);
 		const same = pair satisfies () => Pair | undefined;
 		expect(same).to.equal(pair);
 		expect(same()[1]).to.equal(8);
-		expect([1].mapFiltered(pair)[0][1]).to.equal(8);
-		const args = [pair, pair()] as const;
+		expect([1].mapFiltered(() => pair())[0][1]).to.equal(8);
+		const stored: () => [number, number] = () => pair();
+		const args = [stored, stored()] as const;
 		expect([1, 2].reduce(...args)[1]).to.equal(8);
 		expect([1].map(() => run(() => pair()))[0][1]).to.equal(8);
 		expect(run(() => pair())[1]).to.equal(8);
@@ -76,6 +75,21 @@ export = () => {
 		expect(fraction).to.equal(0.5);
 		// prettier-ignore
 		expect((math.modf(7.5))[1]).to.equal(0.5);
+	});
+
+	it("should match spread callbacks to their parameter positions", () => {
+		function run<T>(n: number, fn: (n: number) => T): T {
+			return fn(n);
+		}
+		function multiple(read: () => Pair) {
+			return read()[1];
+		}
+
+		const stored: () => [number, number] = () => pair();
+		const args = [stored] as const;
+		expect(run(1, ...args)[1]).to.equal(8);
+		expect([1].map(...args)[0][1]).to.equal(8);
+		expect(multiple(...([pair] as const))).to.equal(8);
 	});
 
 	it("should respect the exposed type of inline callbacks", () => {
@@ -120,7 +134,8 @@ export = () => {
 			return $tuple(9, 10);
 		}
 		function named(raw: boolean) {
-			return [1].map(raw ? pair : secondPair)[0][1];
+			const read = raw ? pair : secondPair;
+			return [1].map(() => read())[0][1];
 		}
 		expect(named(true)).to.equal(8);
 		expect(named(false)).to.equal(10);

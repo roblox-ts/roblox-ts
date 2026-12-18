@@ -5,7 +5,6 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import {
-	getFirstDefinedSymbol,
 	getTypeArguments,
 	isIterableFunctionType,
 	isLuaTupleType,
@@ -50,7 +49,6 @@ function callbackContext(state: TransformState, node: ts.Expression): ts.Type | 
 	const parent = value.parent;
 
 	if (ts.isConditionalExpression(parent) && parent.condition !== value) {
-		// a macro sees the callback selected by the conditional, including its actual return convention
 		return callbackContext(state, parent) ?? state.getType(parent);
 	}
 
@@ -62,12 +60,6 @@ function callbackContext(state: TransformState, node: ts.Expression): ts.Type | 
 		}
 	}
 
-	if (ts.isCallExpression(parent) && parent.arguments[0] === value && !ts.isFunctionLike(node)) {
-		const symbol = getFirstDefinedSymbol(state, state.getType(parent.expression));
-		if (symbol && state.services.macroManager.capturesCallbackResult(symbol)) {
-			return undefined;
-		}
-	}
 	return state.typeChecker.getContextualType(value);
 }
 
@@ -76,17 +68,6 @@ function contextualCallbackSignature(state: TransformState, node: ts.Node) {
 	if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
 		return callbackSignature(callbackContext(state, node) ?? state.getType(node));
 	}
-}
-
-export function callbackReturnsLuaTuple(state: TransformState, callback: ts.Expression) {
-	const inline = contextualCallbackSignature(state, skipDownwards(callback));
-	if (inline) {
-		return returnsLuaTuple(state, inline);
-	}
-	const type = ts.isSpreadElement(callback)
-		? getTypeArguments(state, state.getType(callback.expression))[0]
-		: state.getType(callback);
-	return type.getCallSignatures().some(signature => returnsLuaTuple(state, signature));
 }
 
 export function functionReturnsLuaTuple(state: TransformState, expression: ts.Expression) {
@@ -156,6 +137,25 @@ export function validateTupleCallback(state: TransformState, node: ts.Expression
 		return;
 	}
 	const checker = state.typeChecker;
+	if (ts.isSpreadElement(node)) {
+		// a spread has no contextual callback type of its own, so check each argument position
+		const call = node.parent;
+		assert(!ts.isArrayLiteralExpression(call) && call.arguments);
+		const signature = checker.getResolvedSignature(call);
+		assert(signature);
+		const start = call.arguments.indexOf(node);
+		const spread = state.getType(node.expression);
+		const elements = checker.isTupleType(spread) ? getTypeArguments(state, spread) : [type];
+		for (const [index, actual] of elements.entries()) {
+			const target = checker.getParameterType(signature, start + index);
+			if (incompatibleCallbacks(state, actual, callbackSignature(target))) {
+				DiagnosticService.addDiagnostic(errors.noImplicitTupleCallback(node));
+				break;
+			}
+		}
+		return;
+	}
+
 	if (callbackSignature(type)) {
 		const context = callbackContext(state, node) ?? type;
 

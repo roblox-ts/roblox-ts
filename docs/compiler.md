@@ -78,15 +78,16 @@ returns one value (a table or possibly `nil`). Instantiating `T` at the call sit
 An optional call can also produce `nil` without changing the signature of the function it calls.
 
 [returnsLuaTuple.ts](../src/TSTransformer/util/returnsLuaTuple.ts) shares this decision across return statements,
-indexing, destructuring, and array callbacks. A compatible function reference keeps its identity. Array macros
-such as `map` can capture multiple returns directly. When a callback has to change conventions, write the
-conversion explicitly. An inline function can emit the result its target expects.
+indexing, destructuring, and callbacks. A compatible function reference keeps its identity. The generic
+callbacks in `map`, `mapFiltered`, and `reduce` expect one result, just like a user-defined generic callback.
+When the return conventions differ, use an explicit function to produce the result its target expects.
 
 ```ts
 type Pair = LuaTuple<[number, number]>;
 declare function pair(): Pair;
 declare function run<T>(read: () => T): T;
 
+const rows = [1].map(() => pair()); // passing pair directly would return two values
 const values = run(() => pair()); // collect multiple results into a table
 const read: () => Pair = () => values; // return the table's elements as multiple results
 ```
