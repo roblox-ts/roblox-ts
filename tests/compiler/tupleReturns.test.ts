@@ -202,6 +202,55 @@ it.each([
 });
 
 it.each([
+	[
+		"the receiver",
+		`
+		function run<T extends unknown[]>(this: Sink<T>, fn: () => LuaTuple<T>) {
+			const value: T = fn();
+			return this.send(() => value);
+		}
+		const obj = { run, send };
+		obj.run(read);
+		`,
+	],
+	[
+		"another type parameter's constraint",
+		`
+		function run<T extends unknown[], C extends Sink<T>>(fn: () => LuaTuple<T>, sink: C) {
+			const value: T = fn();
+			return sink.send(() => value);
+		}
+		run(read, { send });
+		`,
+	],
+	[
+		"a returned function's receiver",
+		`
+		function make<T extends unknown[]>(fn: () => LuaTuple<T>) {
+			const value: T = fn();
+			return function (this: Sink<T>): LuaTuple<T> {
+				this.send(() => value);
+				return fn();
+			};
+		}
+		const obj = { run: make(read), send };
+		obj.run();
+		`,
+	],
+])("rejects a stored callback passed through %s", (_, code) => {
+	expectDiagnostic(
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		type Sink<T> = { send: (load: () => T) => number };
+		function read(): Maybe { return pair(); }
+		function send(load: () => Maybe) { return select("#", ...load()); }
+		${code}
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
 	["get(): T", "fn.get()"],
 	["[key: string]: () => T", 'fn["get"]()'],
 	["[key: number]: () => T", "fn[1]()"],

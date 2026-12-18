@@ -122,6 +122,24 @@ export = () => {
 		expect(select("#", ...defer(empty)())).to.equal(0);
 	});
 
+	it("should allow a tuple callback with an unrelated receiver and constraint", () => {
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe {
+			return pair();
+		}
+		function count<T extends unknown[], C extends { extra: number }>(
+			this: { base: number },
+			fn: () => LuaTuple<T>,
+			options: C,
+		) {
+			const values: T = fn();
+			return this.base + options.extra + values.size();
+		}
+
+		const counter = { base: 3, count };
+		expect(counter.count(read, { extra: 1 })).to.equal(6);
+	});
+
 	it("should honor concrete return types in inherited, indexed and conditional signatures", () => {
 		interface Box<T> {
 			read?: () => T;

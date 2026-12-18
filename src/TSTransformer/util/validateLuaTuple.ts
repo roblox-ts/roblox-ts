@@ -34,6 +34,14 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 		return !input.valueDeclaration || checker.isTypeParameterPossiblyReferenced(parameter, input.valueDeclaration);
 	}
 
+	// the receiver and constrained arguments can also pass T to a single-value consumer
+	function hasOtherInputs(source: ts.Signature, resolved: ts.Signature) {
+		return (
+			(source.thisParameter && references(source.thisParameter, resolved.thisParameter)) ||
+			source.declaration?.typeParameters?.some(t => checker.isTypeParameterPossiblyReferenced(parameter, t))
+		);
+	}
+
 	function isTupleCallback(type: ts.Type, resolved: ts.Type) {
 		type = type.getNonNullableType();
 		resolved = resolved.getNonNullableType();
@@ -48,6 +56,7 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 			callbacks.every(
 				(callback, i) =>
 					getTupleParameter(state, callback.getReturnType()) === parameter &&
+					!hasOtherInputs(callback, after[i]) &&
 					!callback.parameters.some((arg, j) => references(arg, after[i].parameters[j])),
 			)
 		);
@@ -65,6 +74,10 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 				return item.flags & ts.TypeFlags.Primitive || row.target.elementFlags[i] & ts.ElementFlags.Variadic;
 			})
 		);
+	}
+
+	if (hasOtherInputs(target, signature)) {
+		return false;
 	}
 
 	let found = false;
