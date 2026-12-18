@@ -12,6 +12,84 @@ function introducesTuple(state: TransformState, from: ts.Type, to: ts.Type) {
 	return tuple(to) && !tuple(from);
 }
 
+// LuaTuple<T> is the intersection of T and the nominal tuple marker
+function getTupleParameter(state: TransformState, type: ts.Type) {
+	if (type.isIntersection() && type.types.length === 2 && isLuaTupleType(state)(type)) {
+		return type.types.find(part => part.isTypeParameter());
+	}
+}
+
+// TypeScript can infer the entire branded union for T in () => LuaTuple<T>
+// only accept it when no other input relies on T as a single value
+function isCallbackTupleParameter(state: TransformState, signature: ts.Signature, parameter: ts.TypeParameter) {
+	const checker = state.typeChecker;
+	const target = signature.target;
+	assert(target);
+
+	// declarations in another alias are outside the parameter's scope, so check for unchanged types first
+	function references(input: ts.Symbol, resolved?: ts.Symbol) {
+		if (resolved && checker.getTypeOfSymbol(input) === checker.getTypeOfSymbol(resolved)) {
+			return false;
+		}
+		return !input.valueDeclaration || checker.isTypeParameterPossiblyReferenced(parameter, input.valueDeclaration);
+	}
+
+	function isTupleCallback(type: ts.Type, resolved: ts.Type) {
+		type = type.getNonNullableType();
+		resolved = resolved.getNonNullableType();
+		const callbacks = type.getCallSignatures();
+		const after = resolved.getCallSignatures();
+		return (
+			callbacks.length > 0 &&
+			callbacks.length === after.length &&
+			type.getConstructSignatures().length === 0 &&
+			checker.getIndexInfosOfType(type).length === 0 &&
+			!type.getProperties().some(p => references(p, resolved.getProperty(p.name))) &&
+			callbacks.every(
+				(callback, i) =>
+					getTupleParameter(state, callback.getReturnType()) === parameter &&
+					!callback.parameters.some((arg, j) => references(arg, after[i].parameters[j])),
+			)
+		);
+	}
+
+	// multiple returns can add scalar values to a spread, but a stored callback
+	// in a result slot could pass a single T on to another consumer
+	function isResultRow(type: ts.Type) {
+		const row =
+			type.isIntersection() &&
+			type.types.find((part): part is ts.TupleTypeReference => checker.isTupleType(part));
+		return (
+			row &&
+			checker.getTypeArguments(row).every((item, i) => {
+				return item.flags & ts.TypeFlags.Primitive || row.target.elementFlags[i] & ts.ElementFlags.Variadic;
+			})
+		);
+	}
+
+	let found = false;
+	for (const [i, input] of target.parameters.entries()) {
+		if (!references(input)) {
+			continue;
+		}
+		const resolved = checker.getTypeOfSymbol(signature.parameters[i]);
+		if (!isTupleCallback(checker.getTypeOfSymbol(input), resolved)) {
+			return false;
+		}
+		found = true;
+	}
+
+	const from = target.getReturnType();
+	const to = signature.getReturnType();
+	return (
+		found &&
+		(from === to ||
+			getTupleParameter(state, from) === parameter ||
+			(isLuaTupleType(state)(from) && (from.isUnion() ? from.types : [from]).every(isResultRow)) ||
+			isTupleCallback(from, to))
+	);
+}
+
 export function getMemberType(state: TransformState, receiver: ts.Type, node: ts.Node) {
 	if (ts.isPropertyAccessExpression(node)) {
 		node = node.name;
@@ -183,10 +261,12 @@ function specializesTuple(state: TransformState, source: ts.Type, target: ts.Typ
 		}
 
 		// an alias like Api<T, K> = Box<T[K]> can hide a second substitution
+		// in LuaTuple<T> the signature already specifies multiple returns
 		if (
 			from.aliasSymbol === to.aliasSymbol &&
 			from.aliasTypeArguments &&
 			to.aliasTypeArguments &&
+			!getTupleParameter(state, from) &&
 			compareArgs(from.aliasTypeArguments, to.aliasTypeArguments)
 		) {
 			return true;
@@ -274,7 +354,8 @@ export function validateTupleSignature(
 			const parameter = parameters[i];
 			const constraint = parameter.getConstraint();
 			return (
-				introducesTuple(state, parameter, arg) || (constraint && incompatibleCallback(state, arg, constraint))
+				(introducesTuple(state, parameter, arg) && !isCallbackTupleParameter(state, signature, parameter)) ||
+				(constraint && incompatibleCallback(state, arg, constraint))
 			);
 		}) ||
 		specializesTuple(state, target.getReturnType(), signature.getReturnType())

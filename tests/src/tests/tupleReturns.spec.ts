@@ -100,6 +100,28 @@ export = () => {
 		expect(b).to.equal(8);
 	});
 
+	it("should preserve the return count of a named LuaTuple union through generic calls", () => {
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe {
+			return $tuple(7, 8);
+		}
+		function empty(): Maybe {
+			return $tuple();
+		}
+		function forward<T extends unknown[]>(fn: () => LuaTuple<T>): LuaTuple<T> {
+			return fn();
+		}
+		type Reader<X, T extends unknown[]> = (index: X) => LuaTuple<T>;
+		function defer<T extends unknown[]>(fn: Reader<number, T> | undefined) {
+			return () => fn!(1);
+		}
+
+		expect(select("#", ...pcall(read))).to.equal(3);
+		expect(select("#", ...xpcall(read, () => "error"))).to.equal(3);
+		expect(select("#", ...forward(read))).to.equal(2);
+		expect(select("#", ...defer(empty)())).to.equal(0);
+	});
+
 	it("should honor concrete return types in inherited, indexed and conditional signatures", () => {
 		interface Box<T> {
 			read?: () => T;
