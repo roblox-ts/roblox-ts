@@ -1076,6 +1076,21 @@ export = () => {
 		expect(key).to.equal(3);
 	});
 
+	it("should capture a key changed by a computed method name in a closure", () => {
+		let key = 0;
+		const factories = [
+			() => ({
+				[++key]() {
+					return key;
+				},
+			}),
+		];
+		const row = { [key]: factories[0]() };
+
+		expect(row[0][1]()).to.equal(1);
+		expect(key).to.equal(1);
+	});
+
 	it("should capture each key after earlier entries have run", () => {
 		let key = 1;
 		function step() {

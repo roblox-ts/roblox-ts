@@ -5,9 +5,10 @@ import ts from "typescript";
 function getExecutionScope(node: ts.Node) {
 	while (node.parent) {
 		const parent = node.parent;
+		// computed method names run in the enclosing scope
 		// instance field initializers run inside the generated constructor
 		if (
-			ts.isFunctionLike(parent) ||
+			(ts.isFunctionLike(parent) && !ts.isComputedPropertyName(node)) ||
 			(ts.isPropertyDeclaration(parent) && parent.initializer === node && !ts.hasStaticModifier(parent))
 		) {
 			return parent;

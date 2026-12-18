@@ -56,6 +56,28 @@ return nil
 "
 `;
 
+exports[`preserves prerequisites for computed method names in the enclosing scope and in a closure 1`] = `
+"local TS = _G[script]
+local key = 0
+key += 1
+local methods = {
+	[key] = TS.async(function(self) end),
+}
+local other = 0
+local factories = { function()
+	other += 1
+	return {
+		[other] = function(self) end,
+	}
+end }
+local _key = other
+local row = {
+	[_key] = factories[1](),
+}
+return nil
+"
+`;
+
 exports[`preserves prerequisites for computed object and Map keys that can change during value evaluation 1`] = `
 "local key = 1
 local saved = key

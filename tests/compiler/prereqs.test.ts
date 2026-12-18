@@ -20,6 +20,14 @@ it.each([
 		print(result);`,
 	],
 	[
+		"computed method names in the enclosing scope and in a closure",
+		`let key = 0;
+		const methods = { async [++key]() {} };
+		let other = 0;
+		const factories = [() => ({ [++other]() {} })];
+		const row = { [other]: factories[0]() };`,
+	],
+	[
 		"computed object and Map keys that can change during value evaluation",
 		`let key = 1;
 		const saved = key;
