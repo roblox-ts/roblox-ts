@@ -111,6 +111,13 @@ export = () => {
 		function forward<T extends unknown[]>(fn: () => LuaTuple<T>): LuaTuple<T> {
 			return fn();
 		}
+		interface Named<T extends unknown[]> {
+			(): LuaTuple<T>;
+			label: string;
+		}
+		function invoke<T extends unknown[]>(fn: Named<T> | (() => LuaTuple<T>)) {
+			return fn();
+		}
 		type Reader<X, T extends unknown[]> = (index: X) => LuaTuple<T>;
 		function defer<T extends unknown[]>(fn: Reader<number, T> | undefined) {
 			return () => fn!(1);
@@ -119,6 +126,7 @@ export = () => {
 		expect(select("#", ...pcall(read))).to.equal(3);
 		expect(select("#", ...xpcall(read, () => "error"))).to.equal(3);
 		expect(select("#", ...forward(read))).to.equal(2);
+		expect(select("#", ...invoke(read))).to.equal(2);
 		expect(select("#", ...defer(empty)())).to.equal(0);
 	});
 

@@ -19,6 +19,16 @@ function getTupleParameter(state: TransformState, type: ts.Type) {
 	}
 }
 
+// match alternatives by declaration, since instantiation can reorder a union
+function getUnionPairs(from: ts.UnionType, to: ts.Type) {
+	if (to.isUnion() && from.types.length === to.types.length) {
+		const targets = new Map(to.types.map(t => [t.symbol, t]));
+		if (targets.size === to.types.length) {
+			return from.types.map(t => [t, t.symbol && targets.get(t.symbol)] as const);
+		}
+	}
+}
+
 // TypeScript can infer the entire branded union for T in () => LuaTuple<T>
 // only accept it when no other input relies on T as a single value
 function isCallbackTupleParameter(state: TransformState, signature: ts.Signature, parameter: ts.TypeParameter) {
@@ -45,6 +55,14 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 	function isTupleCallback(type: ts.Type, resolved: ts.Type) {
 		type = type.getNonNullableType();
 		resolved = resolved.getNonNullableType();
+
+		// a union exposes only the members shared by all of its alternatives
+		return type.isUnion()
+			? getUnionPairs(type, resolved)?.every(([part, other]) => other && isTupleCallbackPart(part, other))
+			: isTupleCallbackPart(type, resolved);
+	}
+
+	function isTupleCallbackPart(type: ts.Type, resolved: ts.Type) {
 		const callbacks = type.getCallSignatures();
 		const after = resolved.getCallSignatures();
 		return (
@@ -259,18 +277,8 @@ function specializesTuple(state: TransformState, source: ts.Type, target: ts.Typ
 		}
 		pairs.push([from, to]);
 
-		// match the same alternatives by declaration, since instantiation can reorder a union
-		if (from.isUnion() && to.isUnion() && from.types.length === to.types.length) {
-			const alternatives = new Map(to.types.map(t => [t.symbol, t]));
-			if (
-				alternatives.size === to.types.length &&
-				from.types.some(t => {
-					const other = t.symbol && alternatives.get(t.symbol);
-					return other && visit(t, other);
-				})
-			) {
-				return true;
-			}
+		if (from.isUnion() && getUnionPairs(from, to)?.some(([part, other]) => other && visit(part, other))) {
+			return true;
 		}
 
 		// an alias like Api<T, K> = Box<T[K]> can hide a second substitution

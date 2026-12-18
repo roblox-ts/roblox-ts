@@ -120,6 +120,36 @@ it.each([
 		run<Pair>(pair);
 		`,
 	],
+	[
+		"a single-value consumer on one member of a callable union",
+		`
+		interface Reader<T extends unknown[]> {
+			(): LuaTuple<T>;
+			send: (fn: () => T) => number;
+		}
+		declare const read: Reader<Pair>;
+		function run<T extends unknown[]>(fn: Reader<T> | (() => LuaTuple<T>)) {
+			const row: T = fn();
+			return "send" in fn ? fn.send(() => row) : 0;
+		}
+		run<Pair>(read);
+		`,
+	],
+	[
+		"two specializations of a callable with a stored result",
+		`
+		interface Reader<T extends unknown[], K> {
+			(): LuaTuple<T>;
+			kind: K;
+			get: () => T;
+		}
+		declare const read: Reader<Pair, "one">;
+		function run<T extends unknown[]>(fn: Reader<T, "one"> | Reader<T, "two">) {
+			return fn.get()[1];
+		}
+		run<Pair>(read);
+		`,
+	],
 	["a specialized constructor", "class Box<T> { constructor(public value: T) {} } export const C = Box<Pair>;"],
 	[
 		"a specialized lookup signature",
