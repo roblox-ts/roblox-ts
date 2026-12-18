@@ -21,6 +21,18 @@ it("requires an explicit function when declaration emit would change a tuple con
 		expectSuccess(build.build());
 		expect(fixture.read("out/game/index.d.ts")).toContain("read: () => Pair");
 		expect(fixture.read("out/game/init.luau")).toContain("return unpack(");
+
+		fixture.write(
+			"game/src/index.ts",
+			source +
+				`
+				type Read<T> = () => T;
+				function named<T>(v: T): Read<T> { return () => v; }
+				export const read = named(p);
+			`,
+		);
+		expectSuccess(build.build());
+		expect(fixture.read("out/game/index.d.ts")).toContain("read: Read<Pair>");
 	} finally {
 		fixture.close();
 	}

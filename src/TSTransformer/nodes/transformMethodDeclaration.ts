@@ -9,6 +9,7 @@ import { transformPropertyName } from "TSTransformer/nodes/transformPropertyName
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { assignToMapPointer, Pointer } from "TSTransformer/util/pointer";
+import { validateTupleOverloads } from "TSTransformer/util/returnsLuaTuple";
 import { wrapStatementsAsGenerator } from "TSTransformer/util/wrapStatementsAsGenerator";
 import ts from "typescript";
 
@@ -30,6 +31,7 @@ export function transformMethodDeclaration(
 		return luau.list.make<luau.Statement>();
 	}
 
+	validateTupleOverloads(state, node);
 	let { statements, parameters, hasDotDotDot } = transformParameters(state, node);
 	luau.list.pushList(statements, transformStatementList(state, node.body, node.body.statements));
 

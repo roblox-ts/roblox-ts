@@ -1,5 +1,6 @@
 import path from "path";
 import { RBXTS_SCOPE } from "Shared/constants";
+import { getOrSetDefault } from "Shared/util/getOrSetDefault";
 import { isPathDescendantOf } from "Shared/util/isPathDescendantOf";
 import { SYMBOL_NAMES, TransformState } from "TSTransformer";
 import { NOMINAL_LUA_TUPLE_NAME } from "TSTransformer/classes/MacroManager";
@@ -203,6 +204,12 @@ export function isRobloxType(state: TransformState): TypeCheck {
 			const filePath = d.getSourceFile().fileName;
 			return isPathDescendantOf(filePath, typesPath);
 		}) ?? false;
+}
+
+export function isDefinitelyRobloxType(state: TransformState, type: ts.Type) {
+	return getOrSetDefault(state.multiTransformState.isRobloxTypeCache, type, () =>
+		isDefinitelyType(type, isRobloxType(state)),
+	);
 }
 
 // type utilities

@@ -6,6 +6,7 @@ import { isMethod, isMethodFromType } from "TSTransformer/util/isMethod";
 import { isValidMethodIndexWithoutCall } from "TSTransformer/util/isValidMethodIndexWithoutCall";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import { walkTypes } from "TSTransformer/util/types";
+import { validateTupleAssignment } from "TSTransformer/util/validateTupleCallback";
 import ts from "typescript";
 
 function hasCallSignatures(type: ts.Type) {
@@ -112,6 +113,7 @@ function validateHeritageClause(state: TransformState, node: ts.ClassElement, ty
 	if (!propertyType) return;
 
 	validateTypes(state, node, type, propertyType);
+	validateTupleAssignment(state, node, type, propertyType);
 }
 
 function validateSpread(state: TransformState, node: ts.SpreadAssignment) {

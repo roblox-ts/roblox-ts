@@ -7,6 +7,7 @@ import { transformIdentifierDefined } from "TSTransformer/nodes/expressions/tran
 import { transformParameters } from "TSTransformer/nodes/transformParameters";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { getFunctionEffects } from "TSTransformer/util/evaluation/effects";
+import { validateTupleOverloads } from "TSTransformer/util/returnsLuaTuple";
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import { wrapStatementsAsGenerator } from "TSTransformer/util/wrapStatementsAsGenerator";
 import ts from "typescript";
@@ -26,6 +27,7 @@ export function transformFunctionDeclaration(state: TransformState, node: ts.Fun
 
 	const name = node.name ? transformIdentifierDefined(state, node.name) : luau.id("default");
 
+	validateTupleOverloads(state, node);
 	let { statements, parameters, hasDotDotDot } = transformParameters(state, node);
 	luau.list.pushList(statements, transformStatementList(state, node.body, node.body.statements));
 

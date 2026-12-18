@@ -4,18 +4,11 @@ import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
-import {
-	getTypeArguments,
-	isIterableFunctionType,
-	isLuaTupleType,
-	isObjectType,
-	isPossiblyType,
-	isUndefinedType,
-} from "TSTransformer/util/types";
+import { isIterableFunctionType, isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
 import ts from "typescript";
 
 // instantiating a generic return type with LuaTuple does not change its implementation
-function returnsLuaTuple(state: TransformState, signature: ts.Signature) {
+export function returnsLuaTuple(state: TransformState, signature: ts.Signature) {
 	const declaration = signature.declaration;
 
 	// native iterators expose their yield type through IterableFunction<T>
@@ -39,11 +32,13 @@ export function callReturnsLuaTuple(state: TransformState, call: ts.CallExpressi
 	return returnsLuaTuple(state, signature);
 }
 
-function callbackSignature(type: ts.Type) {
-	return ts.singleOrUndefined(type.getNonNullableType().getCallSignatures());
+function hasContext(state: TransformState, object: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression) {
+	const value = skipUpwards(object);
+	assert(ts.isExpression(value));
+	return state.typeChecker.getContextualType(value) !== undefined;
 }
 
-function callbackContext(state: TransformState, node: ts.Expression): ts.Type | undefined {
+export function callbackContext(state: TransformState, node: ts.Expression): ts.Type | undefined {
 	const value = skipUpwards(node);
 	assert(ts.isExpression(value));
 	const parent = value.parent;
@@ -53,21 +48,42 @@ function callbackContext(state: TransformState, node: ts.Expression): ts.Type | 
 	}
 
 	// a satisfies check can contextually type a field without changing the object's inferred type
-	if (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) {
-		const object = skipUpwards(parent.parent);
-		if (ts.isExpression(object) && !state.typeChecker.getContextualType(object)) {
-			return undefined;
-		}
+	if (
+		((ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) &&
+			!hasContext(state, parent.parent)) ||
+		(ts.isArrayLiteralExpression(parent) && !hasContext(state, parent))
+	) {
+		return undefined;
 	}
 
 	return state.typeChecker.getContextualType(value);
 }
 
+function checkOverloads(
+	state: TransformState,
+	node: ts.Node,
+	signatures: ReadonlyArray<ts.Signature>,
+	implementation: ts.Signature,
+) {
+	const multiple = returnsLuaTuple(state, implementation);
+	if (signatures.some(signature => returnsLuaTuple(state, signature) !== multiple)) {
+		DiagnosticService.addDiagnostic(errors.noTupleOverloadMismatch(node));
+	}
+}
+
 // an explicit function literal can produce the expected values directly
 function contextualCallbackSignature(state: TransformState, node: ts.Node) {
-	if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-		return callbackSignature(callbackContext(state, node) ?? state.getType(node));
+	let target: ts.Type | undefined;
+	if (ts.isMethodDeclaration(node) && ts.isObjectLiteralExpression(node.parent) && hasContext(state, node.parent)) {
+		target = state.typeChecker.getContextualTypeForObjectLiteralElement(node);
+	} else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+		target = callbackContext(state, node) ?? state.getType(node);
 	}
+	const signatures = target?.getNonNullableType().getCallSignatures();
+	if (signatures && signatures.length > 1) {
+		checkOverloads(state, node, signatures, signatures[0]);
+	}
+	return signatures?.[0];
 }
 
 export function functionReturnsLuaTuple(state: TransformState, expression: ts.Expression) {
@@ -75,18 +91,16 @@ export function functionReturnsLuaTuple(state: TransformState, expression: ts.Ex
 	assert(fn);
 	const signature = contextualCallbackSignature(state, fn) ?? state.typeChecker.getSignatureFromDeclaration(fn);
 	assert(signature);
-	const multiple = returnsLuaTuple(state, signature);
-	if (
-		fn.name &&
-		state.typeChecker.isImplementationOfOverload(fn) &&
-		state
-			.getType(fn.name)
-			.getCallSignatures()
-			.some(overload => returnsLuaTuple(state, overload) !== multiple)
-	) {
-		DiagnosticService.addDiagnostic(errors.noTupleOverloadMismatch(fn.name));
+	return returnsLuaTuple(state, signature);
+}
+
+export function validateTupleOverloads(state: TransformState, fn: ts.FunctionDeclaration | ts.MethodDeclaration) {
+	if (!fn.name || !state.typeChecker.isImplementationOfOverload(fn)) {
+		return;
 	}
-	return multiple;
+	const implementation = state.typeChecker.getSignatureFromDeclaration(fn);
+	assert(implementation);
+	checkOverloads(state, fn.name, state.getType(fn.name).getCallSignatures(), implementation);
 }
 
 export function getMultiReturnCall(state: TransformState, node: ts.Expression, expression: luau.Expression) {
@@ -101,9 +115,14 @@ export function getMultiReturnCall(state: TransformState, node: ts.Expression, e
 export function validateTupleExport(state: TransformState, symbol: ts.Symbol) {
 	const decl = symbol.valueDeclaration;
 	if (decl && ts.isVariableDeclaration(decl) && !decl.type) {
-		const signature = callbackSignature(state.typeChecker.getTypeOfSymbol(symbol));
+		const type = state.typeChecker.getTypeOfSymbol(symbol);
+		const signature = ts.singleOrUndefined(type.getNonNullableType().getCallSignatures());
 		if (signature && isLuaTupleType(state)(signature.getReturnType()) && !returnsLuaTuple(state, signature)) {
-			DiagnosticService.addDiagnostic(errors.noInferredTupleExport(decl.name));
+			// a named generic callback can survive declaration emit unchanged
+			const emitted = state.typeChecker.typeToTypeNode(type, decl, ts.NodeBuilderFlags.NoTruncation);
+			if (emitted && ts.isFunctionTypeNode(emitted)) {
+				DiagnosticService.addDiagnostic(errors.noInferredTupleExport(decl.name));
+			}
 		}
 	}
 }
@@ -117,79 +136,4 @@ export function unpackTuple(state: TransformState, type: ts.Type, value: luau.Ex
 		args.push(luau.number(1), luau.number(length.value));
 	}
 	return luau.call(luau.globals.unpack, args);
-}
-
-function incompatibleCallbacks(state: TransformState, actual: ts.Type, target: ts.Signature | undefined) {
-	if (!target || target.getReturnType().flags & ts.TypeFlags.Void) {
-		return false;
-	}
-	const source = callbackSignature(actual);
-	return source && returnsLuaTuple(state, source) !== returnsLuaTuple(state, target);
-}
-
-export function validateTupleCallback(state: TransformState, node: ts.Expression, type: ts.Type) {
-	if (
-		skipDownwards(node) !== node ||
-		ts.isConditionalExpression(node) ||
-		ts.isArrowFunction(node) ||
-		ts.isFunctionExpression(node)
-	) {
-		return;
-	}
-	const checker = state.typeChecker;
-	if (ts.isSpreadElement(node)) {
-		// a spread has no contextual callback type of its own, so check each argument position
-		const call = node.parent;
-		assert(!ts.isArrayLiteralExpression(call) && call.arguments);
-		const signature = checker.getResolvedSignature(call);
-		assert(signature);
-		const start = call.arguments.indexOf(node);
-		const spread = state.getType(node.expression);
-		const elements = checker.isTupleType(spread) ? getTypeArguments(state, spread) : [type];
-		for (const [index, actual] of elements.entries()) {
-			const target = checker.getParameterType(signature, start + index);
-			if (incompatibleCallbacks(state, actual, callbackSignature(target))) {
-				DiagnosticService.addDiagnostic(errors.noImplicitTupleCallback(node));
-				break;
-			}
-		}
-		return;
-	}
-
-	if (callbackSignature(type)) {
-		const context = callbackContext(state, node) ?? type;
-
-		// a type assertion cannot change the number of values a function returns
-		const actual = checker.getTypeAtLocation(node);
-		if (actual !== context && incompatibleCallbacks(state, actual, callbackSignature(context))) {
-			DiagnosticService.addDiagnostic(errors.noImplicitTupleCallback(node));
-		}
-		return;
-	}
-
-	// individual properties of a fresh object are checked at their initializers
-	if (
-		!isObjectType(type) ||
-		ts.isSpreadAssignment(node.parent) ||
-		(ts.isObjectLiteralExpression(node) && !node.properties.some(ts.isSpreadAssignment))
-	) {
-		return;
-	}
-	const target = checker.getContextualType(node);
-	if (!target || type === target || !isObjectType(target)) {
-		return;
-	}
-	for (const field of target.getProperties()) {
-		if (!(field.flags & ts.SymbolFlags.Property)) {
-			continue;
-		}
-		const expected = callbackSignature(checker.getTypeOfSymbol(field));
-		if (!expected) {
-			continue;
-		}
-		const actual = checker.getTypeOfPropertyOfType(type, field.name);
-		if (actual && incompatibleCallbacks(state, actual, expected)) {
-			DiagnosticService.addDiagnostic(errors.noTupleCallbackMismatch(node, field.name));
-		}
-	}
 }

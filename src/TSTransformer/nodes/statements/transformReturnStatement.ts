@@ -11,10 +11,7 @@ import ts from "typescript";
 
 function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
 	const symbol = getFirstDefinedSymbol(state, state.getType(expression.expression));
-	if (symbol && symbol === state.services.macroManager.getSymbolOrThrow(SYMBOL_NAMES.$tuple)) {
-		return true;
-	}
-	return false;
+	return symbol === state.services.macroManager.getSymbolOrThrow(SYMBOL_NAMES.$tuple);
 }
 
 export function transformReturnStatementInner(

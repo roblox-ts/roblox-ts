@@ -2,12 +2,11 @@ import luau from "@roblox-ts/luau-ast";
 import path from "path";
 import { RBXTS_SCOPE } from "Shared/constants";
 import { assert } from "Shared/util/assert";
-import { getOrSetDefault } from "Shared/util/getOrSetDefault";
 import { isPathDescendantOf } from "Shared/util/isPathDescendantOf";
 import { TransformState } from "TSTransformer";
 import { NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 import { markConstantReference, markStableLookup, setCallEffects } from "TSTransformer/util/evaluation/facts";
-import { isDefinitelyType, isRobloxType } from "TSTransformer/util/types";
+import { isDefinitelyRobloxType } from "TSTransformer/util/types";
 import ts from "typescript";
 
 const LIBRARIES = new Set(["math", "string", "table", "bit32", "utf8", "coroutine", "task", "os", "debug", "buffer"]);
@@ -85,11 +84,7 @@ export function isStableBuiltinMember(
 			? state.typeChecker.getNonNullableType(state.getType(expression))
 			: state.typeChecker.getNonOptionalType(state.getType(expression));
 	const type = lookupType(node.expression);
-	if (
-		!getOrSetDefault(state.multiTransformState.isRobloxTypeCache, type, () =>
-			isDefinitelyType(type, isRobloxType(state)),
-		)
-	) {
+	if (!isDefinitelyRobloxType(state, type)) {
 		return false;
 	}
 	const declarations = lookupType(node).symbol?.declarations;

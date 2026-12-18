@@ -42,9 +42,9 @@ import { transformVoidExpression } from "TSTransformer/nodes/expressions/transfo
 import { transformYieldExpression } from "TSTransformer/nodes/expressions/transformYieldExpression";
 import { markPrimitiveValue } from "TSTransformer/util/evaluation/facts";
 import { getKindName } from "TSTransformer/util/getKindName";
-import { validateTupleCallback } from "TSTransformer/util/returnsLuaTuple";
 import { isBooleanType, isDefinitelyType, isNumberType, isStringType, isUndefinedType } from "TSTransformer/util/types";
 import { validateMethodExpression } from "TSTransformer/util/validateMethodAssignment";
+import { validateTupleCallback } from "TSTransformer/util/validateTupleCallback";
 import { withoutPrereqs } from "TSTransformer/util/withoutPrereqs";
 import ts from "typescript";
 

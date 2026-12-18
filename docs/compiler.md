@@ -80,7 +80,8 @@ An optional call can also produce `nil` without changing the signature of the fu
 [returnsLuaTuple.ts](../src/TSTransformer/util/returnsLuaTuple.ts) shares this decision across return statements,
 indexing, destructuring, and callbacks. A compatible function reference keeps its identity. The generic
 callbacks in `map`, `mapFiltered`, and `reduce` expect one result, just like a user-defined generic callback.
-When the return conventions differ, use an explicit function to produce the result its target expects.
+An inline arrow or object method can produce the result its target expects. Existing callbacks keep their
+original convention, even inside arrays and objects. When conventions differ, write an explicit conversion.
 
 ```ts
 type Pair = LuaTuple<[number, number]>;

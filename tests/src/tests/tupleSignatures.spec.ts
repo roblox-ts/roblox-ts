@@ -97,6 +97,8 @@ export = () => {
 		const box = { read: () => pair() } satisfies { read: () => [number, number] };
 		expect(plain()[1]).to.equal(8);
 		expect(box.read()[1]).to.equal(8);
+		const readers = [() => pair()] satisfies Array<() => [number, number]>;
+		expect(readers[0]()[1]).to.equal(8);
 		const old = { read: plain };
 		const changed: { read: () => Pair } = { ...old, read: pair };
 		expect(changed.read).to.equal(pair);
@@ -161,5 +163,74 @@ export = () => {
 		expect(byKey.get(1)).to.equal(pair);
 		byKey.set(2, () => box.callback());
 		expect(byKey.get(2)!()[1]).to.equal(8);
+	});
+
+	it("should use the contextual return convention for object methods", () => {
+		interface Box<T> {
+			read(): T;
+		}
+		const generic: Box<Pair> = {
+			read() {
+				return pair();
+			},
+		};
+		const concrete = {
+			read() {
+				return pair();
+			},
+		} satisfies Box<Pair>;
+
+		expect(generic.read()[1]).to.equal(8);
+		expect(concrete.read()[1]).to.equal(8);
+	});
+
+	it("should accept explicit conversions and compatible stored callbacks", () => {
+		function read(): Pair;
+		function read(key: number): Pair;
+		function read(key?: number): Pair {
+			return pair();
+		}
+		function first<T>(callbacks: ReadonlyArray<() => T>): T {
+			return callbacks[0]();
+		}
+		function get<T>(box: { read: () => T }): T {
+			return box.read();
+		}
+		function overloaded<T>(fn: { (): T; (key: number): T }): T {
+			return fn();
+		}
+		const callbacks: Array<() => [number, number]> = [() => read()];
+		const stored: Record<string, () => [number, number]> = { read: () => pair() };
+		const record: Readonly<Record<string, () => [number, number]>> = stored;
+
+		expect(read(1)[1]).to.equal(8);
+		expect(first(callbacks)[1]).to.equal(8);
+		expect(first([() => read()])[1]).to.equal(8);
+		expect(overloaded(() => read())[1]).to.equal(8);
+		expect(get({ ...record, read: () => read() })[1]).to.equal(8);
+		expect(record.read()[1]).to.equal(8);
+	});
+
+	it("should stop comparing recursive types without skipping sibling callbacks", () => {
+		interface Source<T> {
+			self?: Source<T>;
+			next?: Source<T[]>;
+			value: T;
+			read(): Pair;
+		}
+		interface Target<T> {
+			self?: Target<T>;
+			next?: Target<T[]>;
+			value: T;
+			read(): Pair;
+		}
+		const source: Source<number> = {
+			value: 7,
+			read() {
+				return pair();
+			},
+		};
+		const target: Target<number> = source;
+		expect(target.read()[1]).to.equal(8);
 	});
 };
