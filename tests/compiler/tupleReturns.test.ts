@@ -177,6 +177,7 @@ it.each([
 		`,
 	],
 	["a constructor", "class Box<T> { constructor(public value: T) {} } new Box(pair());"],
+	["a default constructor", "class Box<T> { value?: T; } new Box<Pair>();"],
 	["a native handler", "xpcall(() => 1, pair);"],
 	["an array map", "[1].map(pair);"],
 	["a filtered map", "[1].mapFiltered(() => pair());"],
