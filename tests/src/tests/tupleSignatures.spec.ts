@@ -234,6 +234,29 @@ export = () => {
 		expect(record.read()[1]).to.equal(8);
 	});
 
+	it("should preserve compatible callbacks through intersections and matching union members", () => {
+		function get<T>(box: { kind: "raw"; read: () => Pair } | { kind: "generic"; read: () => T }): T {
+			if (box.kind === "raw") {
+				throw "expected a generic reader";
+			}
+			return box.read();
+		}
+		const read: () => [number, number] = () => pair();
+		const box: { kind: "generic" } & { read: typeof read } = { kind: "generic", read };
+
+		expect(box.read).to.equal(read);
+		expect(get(box)[1]).to.equal(8);
+	});
+
+	it("should compare fixed tuple callbacks by position", () => {
+		type Read<T> = () => T;
+		function second<T>(readers: [() => Pair, Read<T>]): T {
+			return readers[1]();
+		}
+		const readers: [() => Pair, Read<Pair>] = [pair, () => pair()];
+		expect(second(readers)[1]).to.equal(8);
+	});
+
 	it("should stop comparing recursive types without skipping sibling callbacks", () => {
 		interface Source<T> {
 			self?: Source<T>;
