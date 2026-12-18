@@ -20,6 +20,17 @@ it.each([
 		print(result);`,
 	],
 	[
+		"computed object and Map keys that can change during value evaluation",
+		`let key = 1;
+		const saved = key;
+		const scores = [1, 3];
+		function step() { return key++; }
+		const row = { [key]: scores.indexOf(step()) };
+		const map = new Map([[0, 10], [key, step()], [4, 20]]);
+		const stable = { [saved]: step(), [key]: key + 1 };
+		const stableMap = new Map([[saved, step()], [key, key + 1]]);`,
+	],
+	[
 		"conditional macro expansion inside an optional call",
 		`declare const enabled: boolean;
 		declare const values: Array<number> | undefined;

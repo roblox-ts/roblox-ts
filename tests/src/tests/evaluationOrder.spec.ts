@@ -1061,6 +1061,42 @@ export = () => {
 		expect(values[1]).to.equal(3);
 	});
 
+	it("should read object and Map keys before inline values change them", () => {
+		let key = 1;
+		const scores = [1, 2];
+		function step() {
+			return key++;
+		}
+
+		const row = { [key]: scores.indexOf(step()) };
+		const map = new Map([[key, scores.indexOf(step())]]);
+
+		expect(row[1]).to.equal(0);
+		expect(map.get(2)).to.equal(1);
+		expect(key).to.equal(3);
+	});
+
+	it("should capture each key after earlier entries have run", () => {
+		let key = 1;
+		function step() {
+			return key++;
+		}
+
+		const map = new Map([
+			[0, step()],
+			[key, step()],
+			[key, step()],
+		]);
+		const row: Record<number, number> = { ...{ 0: step() }, [key]: step() };
+
+		expect(map.get(0)).to.equal(1);
+		expect(map.get(2)).to.equal(2);
+		expect(map.get(3)).to.equal(3);
+		expect(row[0]).to.equal(4);
+		expect(row[5]).to.equal(5);
+		expect(key).to.equal(6);
+	});
+
 	it("should analyze helpers that build tables with spreads and computed keys", () => {
 		const base = [1, 2];
 		const key = "k";
