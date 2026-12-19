@@ -31,6 +31,22 @@ it("captures a stored call once and forwards multiple returns directly", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("forwards inferred LuaTuple unions directly with or without an alias", () => {
+	const compile = (result: string) =>
+		project.compileSource(`
+		type Maybe = LuaTuple<[] | [number, number]>;
+		type Read<X, T extends unknown[]> = (x: X) => LuaTuple<T>;
+		function read(x: number): ${result} { return $tuple(x, 8); }
+		function forward<T extends unknown[]>(fn: Read<number, T>): LuaTuple<T> { return fn(7); }
+		print(select("#", ...forward(read)));
+		print(select("#", ...pcall(read, 7)));
+	`);
+
+	const output = compile("Maybe");
+	expect(output).toEqual(compile("LuaTuple<[] | [number, number]>"));
+	expect(output).toMatchSnapshot();
+});
+
 it("bounds the expansion of recursive generic results", () => {
 	const output = project.compileSource(`
 		function create<T>(value: T) {
@@ -78,6 +94,62 @@ it.each([
 	["an explicit type argument", "capture<Pair>(pair());"],
 	["a specialized function", "const fn = capture<Pair>;"],
 	["an array constraint", "function hold<T extends number[]>(v: T) { return v; } hold(pair());"],
+	[
+		"a tuple callback sharing its type parameter with stored data",
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe { return pair(); }
+		function run<T extends unknown[]>(fn: () => LuaTuple<T>, value: T) { return fn(); }
+		run(read, read());
+		`,
+	],
+	[
+		"a tuple callback sharing its type parameter with an ordinary callback",
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe { return pair(); }
+		function run<T extends unknown[]>(fn: () => LuaTuple<T>, other: () => T) { return fn(); }
+		run(read, read);
+		`,
+	],
+	[
+		"a tuple callback that also accepts its type parameter as data",
+		`
+		type Read<T extends unknown[]> = (value: T) => LuaTuple<T>;
+		function run<T extends unknown[]>(fn: Read<T>) {}
+		run<Pair>(pair);
+		`,
+	],
+	[
+		"a single-value consumer on one member of a callable union",
+		`
+		interface Reader<T extends unknown[]> {
+			(): LuaTuple<T>;
+			send: (fn: () => T) => number;
+		}
+		declare const read: Reader<Pair>;
+		function run<T extends unknown[]>(fn: Reader<T> | (() => LuaTuple<T>)) {
+			const row: T = fn();
+			return "send" in fn ? fn.send(() => row) : 0;
+		}
+		run<Pair>(read);
+		`,
+	],
+	[
+		"two specializations of a callable with a stored result",
+		`
+		interface Reader<T extends unknown[], K> {
+			(): LuaTuple<T>;
+			kind: K;
+			get: () => T;
+		}
+		declare const read: Reader<Pair, "one">;
+		function run<T extends unknown[]>(fn: Reader<T, "one"> | Reader<T, "two">) {
+			return fn.get()[1];
+		}
+		run<Pair>(read);
+		`,
+	],
 	["a specialized constructor", "class Box<T> { constructor(public value: T) {} } export const C = Box<Pair>;"],
 	[
 		"a specialized lookup signature",
@@ -135,6 +207,7 @@ it.each([
 		`,
 	],
 	["a constructor", "class Box<T> { constructor(public value: T) {} } new Box(pair());"],
+	["a default constructor", "class Box<T> { value?: T; } new Box<Pair>();"],
 	["a native handler", "xpcall(() => 1, pair);"],
 	["an array map", "[1].map(pair);"],
 	["a filtered map", "[1].mapFiltered(() => pair());"],
@@ -157,6 +230,131 @@ it.each([
 	],
 ])("rejects %s", (_, source) => {
 	expectDiagnostic(source, errors.noLuaTupleTypeArgument);
+});
+
+it("allows mapped spreads of the original elements and rejects maps that store callbacks", () => {
+	const code = `
+		type Many = LuaTuple<Row | [number, number, number]>;
+		type MapRow<A extends number[], V> = { [K in keyof A]: V };
+		function read(): Many { return pair(); }
+	`;
+	const output = project.compileSource(
+		prelude +
+			code +
+			`
+		declare function copy<T extends number[]>(fn: () => LuaTuple<T>): LuaTuple<[...MapRow<T, T[number]>]>;
+		print(select("#", ...copy(read)));
+	`,
+	);
+	expect(output).toContain('select("#", copy(read))');
+
+	expectDiagnostic(
+		code +
+			`
+			declare function store<T extends number[]>(fn: () => LuaTuple<T>): LuaTuple<[...MapRow<T, () => T>]>;
+			store(read);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
+	["a conditional spread", "T extends number[] ? [() => T] : never"],
+	["a mapped spread", "{ [K in keyof U]: () => T }"],
+	["a conditional first slot", '{ [K in keyof T]: K extends "0" ? () => T : T[number] }'],
+	["a nested callback", "T extends number[] ? [() => LuaTuple<[() => T]>] : never"],
+	["a callback property", "T extends number[] ? [{ read: () => T }] : never"],
+])("rejects a stored row exposed through %s", (_, spread) => {
+	expectDiagnostic(
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe { return pair(); }
+		declare function wrap<T extends number[], U extends [number]>(
+			fn: () => LuaTuple<T>, slots: U
+		): LuaTuple<[true, ...(${spread})]>;
+		wrap(read, [1]);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
+	[
+		"the receiver",
+		`
+		function run<T extends unknown[]>(this: Sink<T>, fn: () => LuaTuple<T>) {
+			const value: T = fn();
+			return this.send(() => value);
+		}
+		const obj = { run, send };
+		obj.run(read);
+		`,
+	],
+	[
+		"another type parameter's constraint",
+		`
+		function run<T extends unknown[], C extends Sink<T>>(fn: () => LuaTuple<T>, sink: C) {
+			const value: T = fn();
+			return sink.send(() => value);
+		}
+		run(read, { send });
+		`,
+	],
+	[
+		"a returned function's receiver",
+		`
+		function make<T extends unknown[]>(fn: () => LuaTuple<T>) {
+			const value: T = fn();
+			return function (this: Sink<T>): LuaTuple<T> {
+				this.send(() => value);
+				return fn();
+			};
+		}
+		const obj = { run: make(read), send };
+		obj.run();
+		`,
+	],
+])("rejects a stored callback passed through %s", (_, code) => {
+	expectDiagnostic(
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		type Sink<T> = { send: (load: () => T) => number };
+		function read(): Maybe { return pair(); }
+		function send(load: () => Maybe) { return select("#", ...load()); }
+		${code}
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
+	["get(): T", "fn.get()"],
+	["[key: string]: () => T", 'fn["get"]()'],
+	["[key: number]: () => T", "fn[1]()"],
+])("rejects a tuple callback with a single-value member %s", (member, call) => {
+	expectDiagnostic(
+		`
+		interface Read<T extends unknown[]> { (): LuaTuple<T>; ${member} }
+		declare const read: Read<Pair>;
+		function run<T extends unknown[]>(fn: Read<T>) { return ${call}[1]; }
+		run<Pair>(read);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each(["() => value", "send", "$tuple(send)"])("rejects a stored tuple escaping through %s", result => {
+	expectDiagnostic(
+		`
+		function store<T extends unknown[]>(fn: () => LuaTuple<T>) {
+			const value: T = fn();
+			const send = (consume: (read: () => T) => number) => consume(() => value);
+			return ${result};
+		}
+		store<Pair>(pair);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
 });
 
 it.each([

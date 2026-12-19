@@ -64,3 +64,16 @@ C.new()
 return nil
 "
 `;
+
+exports[`forwards inferred LuaTuple unions directly with or without an alias 1`] = `
+"local function read(x)
+	return x, 8
+end
+local function forward(fn)
+	return fn(7)
+end
+print(select("#", forward(read)))
+print(select("#", pcall(read, 7)))
+return nil
+"
+`;

@@ -12,6 +12,160 @@ function introducesTuple(state: TransformState, from: ts.Type, to: ts.Type) {
 	return tuple(to) && !tuple(from);
 }
 
+// LuaTuple<T> is the intersection of T and the nominal tuple marker
+function getTupleParameter(state: TransformState, type: ts.Type) {
+	if (type.isIntersection() && type.types.length === 2 && isLuaTupleType(state)(type)) {
+		return type.types.find(part => part.isTypeParameter());
+	}
+}
+
+// match alternatives by declaration, since instantiation can reorder a union
+function getUnionPairs(from: ts.UnionType, to: ts.Type) {
+	if (to.isUnion() && from.types.length === to.types.length) {
+		const targets = new Map(to.types.map(t => [t.symbol, t]));
+		if (targets.size === to.types.length) {
+			return from.types.map(t => [t, t.symbol && targets.get(t.symbol)] as const);
+		}
+	}
+}
+
+// TypeScript can infer the entire branded union for T in () => LuaTuple<T>
+// only accept it when no other input relies on T as a single value
+function isCallbackTupleParameter(state: TransformState, signature: ts.Signature, parameter: ts.TypeParameter) {
+	const checker = state.typeChecker;
+	const target = signature.target;
+	assert(target);
+
+	// declarations in another alias are outside the parameter's scope, so check for unchanged types first
+	function references(input: ts.Symbol, resolved?: ts.Symbol) {
+		if (resolved && checker.getTypeOfSymbol(input) === checker.getTypeOfSymbol(resolved)) {
+			return false;
+		}
+		return !input.valueDeclaration || checker.isTypeParameterPossiblyReferenced(parameter, input.valueDeclaration);
+	}
+
+	// the receiver and constrained arguments can also pass T to a single-value consumer
+	function hasOtherInputs(source: ts.Signature, resolved: ts.Signature) {
+		return (
+			(source.thisParameter && references(source.thisParameter, resolved.thisParameter)) ||
+			source.declaration?.typeParameters?.some(t => checker.isTypeParameterPossiblyReferenced(parameter, t))
+		);
+	}
+
+	function isTupleCallback(type: ts.Type, resolved: ts.Type) {
+		type = type.getNonNullableType();
+		resolved = resolved.getNonNullableType();
+
+		// a union exposes only the members shared by all of its alternatives
+		return type.isUnion()
+			? getUnionPairs(type, resolved)?.every(([part, other]) => other && isTupleCallbackPart(part, other))
+			: isTupleCallbackPart(type, resolved);
+	}
+
+	function isTupleCallbackPart(type: ts.Type, resolved: ts.Type) {
+		const callbacks = type.getCallSignatures();
+		const after = resolved.getCallSignatures();
+		return (
+			callbacks.length > 0 &&
+			callbacks.length === after.length &&
+			type.getConstructSignatures().length === 0 &&
+			checker.getIndexInfosOfType(type).length === 0 &&
+			!type.getProperties().some(p => references(p, resolved.getProperty(p.name))) &&
+			callbacks.every(
+				(callback, i) =>
+					getTupleParameter(state, callback.getReturnType()) === parameter &&
+					!hasOtherInputs(callback, after[i]) &&
+					!callback.parameters.some((arg, j) => references(arg, after[i].parameters[j])),
+			)
+		);
+	}
+
+	// a variadic slot can expand to a stored callback, even inside a conditional type
+	function isForwardedSpread(type: ts.Type, flags: ts.ElementFlags) {
+		if (!(flags & ts.ElementFlags.Variadic)) {
+			return false;
+		}
+		if (type.isTypeParameter()) {
+			return true;
+		}
+
+		const value = ts.getObjectFlags(type) & ts.ObjectFlags.Mapped && (type as ts.MappedType).declaration.type;
+		if (!value) {
+			return false;
+		}
+
+		// pcall and xpcall use T only for the number of error slots
+		if (!checker.isTypeParameterPossiblyReferenced(parameter, value)) {
+			return true;
+		}
+
+		// inspect the mapped value before indexing so a conditional first slot cannot be hidden by the number index
+		const declared = checker.getTypeFromTypeNode(value);
+		const item = declared.isTypeParameter() ? type.getNumberIndexType() : declared;
+		return !!(
+			item &&
+			item.flags & ts.TypeFlags.IndexedAccess &&
+			(item as ts.IndexedAccessType).objectType === parameter
+		);
+	}
+
+	function everyResultSlot(type: ts.Type, check?: (item: ts.Type, flags: ts.ElementFlags) => boolean) {
+		return (type.isUnion() ? type.types : [type]).every(part => {
+			const row =
+				part.isIntersection() && part.types.find((t): t is ts.TupleTypeReference => checker.isTupleType(t));
+			if (!row) {
+				return false;
+			}
+			return checker.getTypeArguments(row).every((item, i) => {
+				return (
+					item.flags & (ts.TypeFlags.Primitive | ts.TypeFlags.Never) ||
+					check?.(item, row.target.elementFlags[i])
+				);
+			});
+		});
+	}
+
+	// after expansion a callback must already promise its return convention and expose only scalar results
+	function isResultCallback(item: ts.Type) {
+		const decl = item.symbol?.declarations?.[0];
+		if (!decl || !ts.isFunctionTypeNode(decl) || decl.parameters.length || decl.typeParameters) {
+			return false;
+		}
+		const result = checker.getTypeFromTypeNode(decl.type);
+		return (
+			!!(result.flags & ts.TypeFlags.Primitive) ||
+			(isLuaTupleType(state)(result) && everyResultSlot(item.getCallSignatures()[0].getReturnType()))
+		);
+	}
+
+	if (hasOtherInputs(target, signature)) {
+		return false;
+	}
+
+	let found = false;
+	for (const [i, input] of target.parameters.entries()) {
+		if (!references(input)) {
+			continue;
+		}
+		const resolved = checker.getTypeOfSymbol(signature.parameters[i]);
+		if (!isTupleCallback(checker.getTypeOfSymbol(input), resolved)) {
+			return false;
+		}
+		found = true;
+	}
+
+	const from = target.getReturnType();
+	const to = signature.getReturnType();
+	return (
+		found &&
+		(from === to ||
+			getTupleParameter(state, from) === parameter ||
+			(isLuaTupleType(state)(from) &&
+				(everyResultSlot(from, isForwardedSpread) || everyResultSlot(to, isResultCallback))) ||
+			isTupleCallback(from, to))
+	);
+}
+
 export function getMemberType(state: TransformState, receiver: ts.Type, node: ts.Node) {
 	if (ts.isPropertyAccessExpression(node)) {
 		node = node.name;
@@ -168,25 +322,17 @@ function specializesTuple(state: TransformState, source: ts.Type, target: ts.Typ
 		}
 		pairs.push([from, to]);
 
-		// match the same alternatives by declaration, since instantiation can reorder a union
-		if (from.isUnion() && to.isUnion() && from.types.length === to.types.length) {
-			const alternatives = new Map(to.types.map(t => [t.symbol, t]));
-			if (
-				alternatives.size === to.types.length &&
-				from.types.some(t => {
-					const other = t.symbol && alternatives.get(t.symbol);
-					return other && visit(t, other);
-				})
-			) {
-				return true;
-			}
+		if (from.isUnion() && getUnionPairs(from, to)?.some(([part, other]) => other && visit(part, other))) {
+			return true;
 		}
 
 		// an alias like Api<T, K> = Box<T[K]> can hide a second substitution
+		// in LuaTuple<T> the signature already specifies multiple returns
 		if (
 			from.aliasSymbol === to.aliasSymbol &&
 			from.aliasTypeArguments &&
 			to.aliasTypeArguments &&
+			!getTupleParameter(state, from) &&
 			compareArgs(from.aliasTypeArguments, to.aliasTypeArguments)
 		) {
 			return true;
@@ -274,7 +420,8 @@ export function validateTupleSignature(
 			const parameter = parameters[i];
 			const constraint = parameter.getConstraint();
 			return (
-				introducesTuple(state, parameter, arg) || (constraint && incompatibleCallback(state, arg, constraint))
+				(introducesTuple(state, parameter, arg) && !isCallbackTupleParameter(state, signature, parameter)) ||
+				(constraint && incompatibleCallback(state, arg, constraint))
 			);
 		}) ||
 		specializesTuple(state, target.getReturnType(), signature.getReturnType())

@@ -100,6 +100,77 @@ export = () => {
 		expect(b).to.equal(8);
 	});
 
+	it("should preserve the return count of a named LuaTuple union through generic calls", () => {
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe {
+			return $tuple(7, 8);
+		}
+		function empty(): Maybe {
+			return $tuple();
+		}
+		function forward<T extends unknown[]>(fn: () => LuaTuple<T>): LuaTuple<T> {
+			return fn();
+		}
+		interface Named<T extends unknown[]> {
+			(): LuaTuple<T>;
+			label: string;
+		}
+		function invoke<T extends unknown[]>(fn: Named<T> | (() => LuaTuple<T>)) {
+			return fn();
+		}
+		type Reader<X, T extends unknown[]> = (index: X) => LuaTuple<T>;
+		function defer<T extends unknown[]>(fn: Reader<number, T> | undefined) {
+			return () => fn!(1);
+		}
+
+		expect(select("#", ...pcall(read))).to.equal(3);
+		expect(select("#", ...xpcall(read, () => "error"))).to.equal(3);
+		expect(select("#", ...forward(read))).to.equal(2);
+		expect(select("#", ...invoke(read))).to.equal(2);
+		expect(select("#", ...defer(empty)())).to.equal(0);
+	});
+
+	it("should distinguish forwarding a callback from returning a stored row in a spread", () => {
+		type Rows = [] | Row;
+		function read(): LuaTuple<Rows> {
+			return pair();
+		}
+		function forward<T extends number[]>(
+			fn: () => LuaTuple<T>,
+		): LuaTuple<[...(T extends number[] ? [() => LuaTuple<T>] : never)]>;
+		function forward<T extends number[]>(fn: () => LuaTuple<T>) {
+			return $tuple(() => fn());
+		}
+		function store<T extends number[]>(
+			fn: () => LuaTuple<T>,
+		): LuaTuple<[...(T extends number[] ? [() => T] : never)]>;
+		function store<T extends number[]>(fn: () => LuaTuple<T>) {
+			const row: T = fn();
+			return $tuple(() => row);
+		}
+
+		expect(select("#", ...forward(read)[0]())).to.equal(2);
+		expect(store<Rows>(read)[0]().size()).to.equal(2);
+	});
+
+	it("should allow a tuple callback with an unrelated receiver and constraint", () => {
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe {
+			return pair();
+		}
+		function count<T extends unknown[], C extends { extra: number }>(
+			this: { base: number },
+			fn: () => LuaTuple<T>,
+			options: C,
+		) {
+			const values: T = fn();
+			return this.base + options.extra + values.size();
+		}
+
+		const counter = { base: 3, count };
+		expect(counter.count(read, { extra: 1 })).to.equal(6);
+	});
+
 	it("should honor concrete return types in inherited, indexed and conditional signatures", () => {
 		interface Box<T> {
 			read?: () => T;
