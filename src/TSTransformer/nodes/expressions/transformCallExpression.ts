@@ -78,13 +78,19 @@ export function transformCallExpressionInner(
 	}
 
 	const argsPrereqs = new Prereqs();
-	const { args } = transformArguments(state, argsPrereqs, node.arguments);
+	// without a receiver, only sibling arguments need to be ordered against each other
+	const args =
+		node.arguments.length < 2
+			? node.arguments.map(arg => transformExpression(state, argsPrereqs, arg))
+			: transformArguments(state, argsPrereqs, node.arguments).args;
 	fixVoidArgumentsForRobloxFunctions(state, expType, args, node.arguments);
 
-	if (!effectsCommute(getEffects(expression), getEffects(argsPrereqs.statements))) {
-		expression = prereqs.pushToVar(expression, "fn");
+	if (luau.list.isNonEmpty(argsPrereqs.statements)) {
+		if (!effectsCommute(getEffects(expression), getEffects(argsPrereqs.statements))) {
+			expression = prereqs.pushToVar(expression, "fn");
+		}
+		prereqs.pushList(argsPrereqs.statements);
 	}
-	prereqs.pushList(argsPrereqs.statements);
 
 	if (isMethodFromType(state, node.expression, expType)) {
 		// direct calls have no receiver, but the implementation still expects its slot
