@@ -1,5 +1,6 @@
 import luau from "@roblox-ts/luau-ast";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
+import { effectsCommute, getEffects, isLateRead, NO_EFFECTS } from "TSTransformer/util/evaluation/effects";
 
 export interface Pointer<T> {
 	name: string;
@@ -23,6 +24,16 @@ export function assignToMapPointer(
 	left: luau.Expression,
 	right: luau.Expression,
 ) {
+	// SETTABLE can read a local key from its register after evaluating the value
+	const keyEffects = isLateRead(left) ? getEffects(left) : NO_EFFECTS;
+	if (keyEffects !== NO_EFFECTS && !effectsCommute(keyEffects, getEffects(right))) {
+		// earlier fields may change the key before this capture
+		if (luau.isMap(ptr.value) && !effectsCommute(keyEffects, getEffects(ptr.value))) {
+			ptr.value = prereqs.pushToVar(ptr.value, ptr.name);
+		}
+		left = prereqs.pushToVar(left, "key");
+	}
+
 	if (luau.isMap(ptr.value)) {
 		luau.list.push(
 			ptr.value.fields,
