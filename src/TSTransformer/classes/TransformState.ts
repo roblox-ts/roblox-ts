@@ -6,7 +6,6 @@ import { PARENT_FIELD, ProjectType } from "Shared/constants";
 import { errors, warnings } from "Shared/diagnostics";
 import { ProjectData } from "Shared/types";
 import { assert } from "Shared/util/assert";
-import { getCanonicalFileName } from "Shared/util/getCanonicalFileName";
 import { getOrSetDefault } from "Shared/util/getOrSetDefault";
 import { MultiTransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
@@ -270,28 +269,6 @@ export class TransformState {
 					expression: this.getModuleIdFromSymbol(moduleSymbol),
 					index: alias,
 				});
-			}
-		}
-	}
-
-	/** attempts to reverse symlink lookup */
-	public guessVirtualPath(fsPath: string) {
-		assert(this.program.getSymlinkCache);
-		const reverseSymlinkMap = this.program.getSymlinkCache().getSymlinkedDirectoriesByRealpath();
-		if (!reverseSymlinkMap) return;
-
-		const original = fsPath;
-		while (true) {
-			// reverseSymlinkMap always has trailing slashes
-			// as it is constructed from `SymlinkedDirectory.real`
-			const parent = ts.ensureTrailingDirectorySeparator(path.dirname(fsPath));
-			if (fsPath === parent) break;
-			fsPath = parent;
-			const symlink = reverseSymlinkMap.get(
-				ts.toPath(fsPath, this.program.getCurrentDirectory(), getCanonicalFileName),
-			)?.[0];
-			if (symlink) {
-				return path.join(symlink, path.relative(fsPath, original));
 			}
 		}
 	}

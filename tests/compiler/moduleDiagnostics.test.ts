@@ -204,12 +204,15 @@ it.each([ProjectType.Game, ProjectType.Model])(
 	},
 );
 
-it("rejects an ambient module declaration without a backing module file", () => {
+it.each(["value", "{ value }"])("rejects an ambient import of %s without a backing module file", binding => {
 	const project = createTestProject();
-	project.vfs.writeFile("/src/ambient.d.ts", 'declare module "@rbxts/example" { export const value: number; }');
+	project.vfs.writeFile(
+		"/src/ambient.d.ts",
+		'declare module "@rbxts/example" { export const value: number; export default value; }',
+	);
 
 	try {
-		project.compileSource('import { value } from "@rbxts/example"; print(value);');
+		project.compileSource(`import ${binding} from "@rbxts/example"; print(value);`);
 		throw new Error("Expected an import diagnostic");
 	} catch (error) {
 		expect(error).toBeInstanceOf(DiagnosticError);
