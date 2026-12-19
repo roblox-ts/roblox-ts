@@ -351,6 +351,26 @@ export = () => {
 		expect(x).to.equal(5);
 	});
 
+	it("should preserve receiver equality order after narrowing this in another branch", () => {
+		let count = 0;
+		function first(equal: boolean, _value: number) {
+			return equal;
+		}
+		function check(this: number | object, other: object) {
+			if (typeIs(this, "number")) {
+				return this === 0;
+			}
+			return first(this === other, count++);
+		}
+
+		const meta = { __eq: () => count === 0 };
+		const a = setmetatable({ check }, meta);
+		const b = setmetatable({}, meta);
+
+		expect(a.check(b)).to.equal(true);
+		expect(count).to.equal(1);
+	});
+
 	it("should evaluate call arguments before a later compound assignment prereq", () => {
 		const seen = new Array<number>();
 		function observe(a: number, b: number) {
