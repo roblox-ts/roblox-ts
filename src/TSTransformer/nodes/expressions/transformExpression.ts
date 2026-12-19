@@ -133,6 +133,18 @@ export function transformExpression(state: TransformState, prereqs: Prereqs, nod
 	const transformer = TRANSFORMER_BY_KIND.get(node.kind);
 	if (transformer) {
 		const expression = transformer(state, prereqs, node);
+
+		// only operands need primitive facts, but identifiers such as self can be shared with other expressions
+		// a standalone result without a contextual type has no callback target to validate
+		const parent = node.parent;
+		if (
+			(ts.isExpressionStatement(parent) || (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name))) &&
+			!luau.isAnyIdentifier(expression) &&
+			!state.typeChecker.getContextualType(node)
+		) {
+			return expression;
+		}
+
 		const type = state.getType(node);
 		validateMethodExpression(state, node, type);
 		if (
