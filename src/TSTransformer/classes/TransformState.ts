@@ -98,22 +98,36 @@ export class TransformState {
 		this.tryUsesStack.pop();
 	}
 
-	/**
-	 * Returns the leading comments of a `ts.Node` as an array of strings.
-	 * @param node
-	 */
-	public getLeadingComments(node: ts.Node) {
+	public getLeadingComments(node: ts.Node, includeAttached = true) {
 		const commentRanges = ts.getLeadingCommentRanges(this.sourceFileText, node.pos) ?? [];
-		return luau.list.make(
-			...commentRanges.map(commentRange => {
-				const source = this.sourceFileText.substring(commentRange.pos, commentRange.end);
-				return luau.comment(
-					commentRange.kind === ts.SyntaxKind.SingleLineCommentTrivia
+		let attachedStart = commentRanges.length;
+		if (!includeAttached && attachedStart > 0) {
+			// a blank line separates standalone comments from the statement's own comment group
+			const file = node.getSourceFile();
+			let nextLine = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+			while (attachedStart > 0) {
+				const range = commentRanges[attachedStart - 1];
+				const endLine = file.getLineAndCharacterOfPosition(range.end).line;
+				if (nextLine - endLine > 1) {
+					break;
+				}
+				attachedStart--;
+				nextLine = file.getLineAndCharacterOfPosition(range.pos).line;
+			}
+		}
+
+		const comments = luau.list.make<luau.Comment>();
+		for (const [index, range] of commentRanges.entries()) {
+			const source = this.sourceFileText.slice(range.pos, range.end);
+			if (index < attachedStart || source.startsWith("//!")) {
+				const text =
+					range.kind === ts.SyntaxKind.SingleLineCommentTrivia
 						? source.slice(2)
-						: getBlockCommentText(source),
-				);
-			}),
-		);
+						: getBlockCommentText(source);
+				luau.list.push(comments, luau.comment(text));
+			}
+		}
+		return comments;
 	}
 
 	public readonly hoistsByStatement = new Map<ts.Statement | ts.CaseClause, Array<ts.Identifier>>();
