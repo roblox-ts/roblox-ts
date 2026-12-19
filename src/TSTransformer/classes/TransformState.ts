@@ -274,23 +274,38 @@ export class TransformState {
 		}
 	}
 
+	public isPackageScope(scopePath: string) {
+		assert(this.compilerOptions.typeRoots);
+		return (
+			path.relative(this.data.nodeModulesPath, path.dirname(scopePath)) === "" &&
+			this.compilerOptions.typeRoots.some(root => path.normalize(root) === path.normalize(scopePath))
+		);
+	}
+
 	/** attempts to reverse symlink lookup */
 	public guessVirtualPath(fsPath: string) {
 		assert(this.program.getSymlinkCache);
 		const reverseSymlinkMap = this.program.getSymlinkCache().getSymlinkedDirectoriesByRealpath();
-		if (!reverseSymlinkMap) return;
+		if (!reverseSymlinkMap) {
+			return;
+		}
 
 		const original = fsPath;
 		while (true) {
 			// reverseSymlinkMap always has trailing slashes
 			// as it is constructed from `SymlinkedDirectory.real`
 			const parent = ts.ensureTrailingDirectorySeparator(path.dirname(fsPath));
-			if (fsPath === parent) break;
+			if (fsPath === parent) {
+				break;
+			}
 			fsPath = parent;
-			const symlink = reverseSymlinkMap.get(
+
+			const symlinks = reverseSymlinkMap.get(
 				ts.toPath(fsPath, this.program.getCurrentDirectory(), getCanonicalFileName),
-			)?.[0];
-			if (symlink) {
+			);
+			if (symlinks) {
+				// TypeScript can record another workspace's link or a nested dependency first
+				const symlink = symlinks.find(link => this.isPackageScope(path.dirname(link))) ?? symlinks[0];
 				return path.join(symlink, path.relative(fsPath, original));
 			}
 		}

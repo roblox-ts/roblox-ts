@@ -48,17 +48,6 @@ function getRelativeImport(sourceRbxPath: RbxPath, moduleRbxPath: RbxPath) {
 	return pathExpressions;
 }
 
-function validateModule(state: TransformState, scope: string) {
-	const scopedModules = path.join(state.data.nodeModulesPath, scope);
-	assert(state.compilerOptions.typeRoots);
-	for (const typeRoot of state.compilerOptions.typeRoots) {
-		if (path.normalize(scopedModules) === path.normalize(typeRoot)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 function findRelativeRbxPath(moduleOutPath: string, pkgRojoResolvers: Array<RojoResolver>) {
 	for (const pkgRojoResolver of pkgRojoResolvers) {
 		const relativeRbxPath = pkgRojoResolver.getRbxPathFromFilePath(moduleOutPath);
@@ -95,7 +84,7 @@ function getNodeModulesImportParts(
 		return [luau.none()];
 	}
 
-	if (!validateModule(state, moduleScope)) {
+	if (!state.isPackageScope(path.join(state.data.nodeModulesPath, moduleScope))) {
 		DiagnosticService.addDiagnostic(errors.noInvalidScope(moduleSpecifier));
 		return [luau.none()];
 	}

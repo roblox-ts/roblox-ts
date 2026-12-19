@@ -27,12 +27,59 @@ function modules(packagePath: string) {
 	return { $className: "Folder", "@rbxts": { $className: "Folder", probe: { $path: packagePath } } };
 }
 
+function expectDirectImport() {
+	fixture.rojo({ node_modules: { $className: "Folder", "@rbxts": { $path: "node_modules/@rbxts" } } });
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/init.luau")).toContain(
+		'TS.import(script, game:GetService("ReplicatedStorage"), "node_modules", "@rbxts", "probe").answer',
+	);
+}
+
 it.each(["lua", "luau"])("resolves a pnpm package mounted by its real path with a %s entry point", extension => {
 	installPackage(extension);
 	fixture.rojo({ node_modules: modules(store) });
 
 	expectSuccess(fixture.createBuild().build());
 	expect(fixture.read("out/game/init.luau")).toContain('"node_modules", "@rbxts", "probe"');
+});
+
+it.each([
+	["a", "workspace"],
+	["z", "workspace"],
+	["a", "node_modules/@rbxts/host"],
+])("prefers the direct package when %s.ts imports types from %s", (file, host) => {
+	installPackage();
+
+	const config = fs.readJsonSync(fixture.file("base.json"));
+	config.compilerOptions.typeRoots.push(`${host}/node_modules/@rbxts`);
+	fixture.json("base.json", config);
+
+	// source file order determines which symlink TypeScript records first
+	fs.ensureSymlinkSync(fixture.file(store), fixture.file(`${host}/node_modules/@rbxts/probe`), "junction");
+	fixture.write(`${host}/index.d.ts`, 'export { answer } from "@rbxts/probe";');
+	fixture.write(`game/src/${file}.ts`, `export type { answer } from "../../${host}";`);
+
+	expectDirectImport();
+});
+
+it("skips a package alias outside the configured scopes", () => {
+	installPackage();
+	fs.ensureSymlinkSync(fixture.file(store), fixture.file("node_modules/@other/probe"), "junction");
+	fixture.write("game/src/a.ts", 'export type { answer } from "@other/probe";');
+
+	expectDirectImport();
+});
+
+it("reports the hoisted symlink when the game has no local package", () => {
+	installPackage();
+	fixture.json("game/package.json", { name: "game" });
+
+	const result = fixture.createBuild().build();
+	expect(result.emitSkipped).toBe(true);
+	expect(result.diagnostics.map(diagnostic => diagnostic.messageText).join("\n")).toContain(
+		`through this symlink: ${fixture.file("node_modules/@rbxts/probe/index.d.ts")}`,
+	);
 });
 
 it("prefers an explicit virtual mount over a real-path mount", () => {
