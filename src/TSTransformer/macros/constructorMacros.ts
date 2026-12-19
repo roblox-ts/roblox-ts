@@ -5,6 +5,7 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { ConstructorMacro, MacroList } from "TSTransformer/macros/types";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder, transformArguments } from "TSTransformer/util/ensureTransformOrder";
+import { assignToMapPointer, createMapPointer } from "TSTransformer/util/pointer";
 import ts from "typescript";
 
 function wrapWeak(state: TransformState, prereqs: Prereqs, node: ts.NewExpression, macro: ConstructorMacro) {
@@ -64,11 +65,12 @@ const MapConstructor: ConstructorMacro = (state, prereqs, node) => {
 		luau.isArray(transformed) &&
 		luau.list.every(transformed.members, member => luau.isArray(member) && luau.list.size(member.members) === 2)
 	) {
-		const elements = luau.list.toArray(transformed.members).map(e => {
-			assert(luau.isArray(e) && luau.list.isNonEmpty(e.members));
-			return [e.members.head.value, e.members.tail.value] as [luau.Expression, luau.Expression];
+		const ptr = createMapPointer("map");
+		luau.list.forEach(transformed.members, pair => {
+			assert(luau.isArray(pair) && luau.list.isNonEmpty(pair.members));
+			assignToMapPointer(prereqs, ptr, pair.members.head.value, pair.members.tail.value);
 		});
-		return luau.map(elements);
+		return ptr.value;
 	} else {
 		const id = prereqs.pushToVar(luau.map(), "map");
 		const valueId = luau.tempId("v");
