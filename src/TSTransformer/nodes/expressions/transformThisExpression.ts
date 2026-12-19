@@ -11,19 +11,20 @@ export function transformThisExpression(state: TransformState, node: ts.ThisExpr
 		DiagnosticService.addDiagnostic(errors.noGlobalThis(node));
 	}
 
+	let identifier: luau.AnyIdentifier | undefined = luau.globals.self;
 	if (symbol) {
 		const container = ts.getThisContainer(node, false, false);
 
 		// ts.hasStaticModifier doesn't work on static blocks
 		const isStatic = ts.hasStaticModifier(container) || ts.isClassStaticBlockDeclaration(container);
 
-		// MethodDeclaration creates it's own implicit this
+		// methods have their own implicit this
 		if (isStatic && !ts.isMethodDeclaration(container) && ts.isClassLike(container.parent)) {
-			const identifier = state.classIdentifierMap.get(container.parent);
+			identifier = state.classIdentifierMap.get(container.parent);
 			assert(identifier);
-			return identifier;
 		}
 	}
 
-	return luau.globals.self;
+	// preserve binding facts while keeping type narrowing local to this use
+	return { ...identifier, parent: undefined };
 }

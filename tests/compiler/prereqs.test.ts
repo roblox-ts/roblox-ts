@@ -95,6 +95,16 @@ it.each([
 		print(checks, increments);`,
 	],
 	[
+		"primitive and object receiver comparisons before an increment",
+		`let count = 0;
+		function primitive(this: number, other: unknown) {
+			print(this === other, count++);
+		}
+		function compare(this: object, other: object) {
+			print(this, this === other, count++);
+		}`,
+	],
+	[
 		"statement comments and hoisted declarations",
 		`const values = [1, 2, 3];
 		// keep this comment before the hoist and temporary

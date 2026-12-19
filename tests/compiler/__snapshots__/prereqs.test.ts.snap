@@ -281,6 +281,23 @@ return nil
 "
 `;
 
+exports[`preserves prerequisites for primitive and object receiver comparisons before an increment 1`] = `
+"local count = 0
+local function primitive(self, other)
+	local _original = count
+	count += 1
+	print(self == other, _original)
+end
+local function compare(self, other)
+	local _exp = self == other
+	local _original = count
+	count += 1
+	print(self, _exp, _original)
+end
+return nil
+"
+`;
+
 exports[`preserves prerequisites for statement comments and hoisted declarations 1`] = `
 "local values = { 1, 2, 3 }
 -- keep this comment before the hoist and temporary
