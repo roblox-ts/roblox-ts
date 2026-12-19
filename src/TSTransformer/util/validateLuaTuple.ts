@@ -80,17 +80,61 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 		);
 	}
 
-	// multiple returns can add scalar values to a spread, but a stored callback
-	// in a result slot could pass a single T on to another consumer
-	function isResultRow(type: ts.Type) {
-		const row =
-			type.isIntersection() &&
-			type.types.find((part): part is ts.TupleTypeReference => checker.isTupleType(part));
+	// a variadic slot can expand to a stored callback, even inside a conditional type
+	function isForwardedSpread(type: ts.Type, flags: ts.ElementFlags) {
+		if (!(flags & ts.ElementFlags.Variadic)) {
+			return false;
+		}
+		if (type.isTypeParameter()) {
+			return true;
+		}
+
+		const value = ts.getObjectFlags(type) & ts.ObjectFlags.Mapped && (type as ts.MappedType).declaration.type;
+		if (!value) {
+			return false;
+		}
+
+		// pcall and xpcall use T only for the number of error slots
+		if (!checker.isTypeParameterPossiblyReferenced(parameter, value)) {
+			return true;
+		}
+
+		// inspect the mapped value before indexing so a conditional first slot cannot be hidden by the number index
+		const declared = checker.getTypeFromTypeNode(value);
+		const item = declared.isTypeParameter() ? type.getNumberIndexType() : declared;
+		return !!(
+			item &&
+			item.flags & ts.TypeFlags.IndexedAccess &&
+			(item as ts.IndexedAccessType).objectType === parameter
+		);
+	}
+
+	function everyResultSlot(type: ts.Type, check?: (item: ts.Type, flags: ts.ElementFlags) => boolean) {
+		return (type.isUnion() ? type.types : [type]).every(part => {
+			const row =
+				part.isIntersection() && part.types.find((t): t is ts.TupleTypeReference => checker.isTupleType(t));
+			if (!row) {
+				return false;
+			}
+			return checker.getTypeArguments(row).every((item, i) => {
+				return (
+					item.flags & (ts.TypeFlags.Primitive | ts.TypeFlags.Never) ||
+					check?.(item, row.target.elementFlags[i])
+				);
+			});
+		});
+	}
+
+	// after expansion a callback must already promise its return convention and expose only scalar results
+	function isResultCallback(item: ts.Type) {
+		const decl = item.symbol?.declarations?.[0];
+		if (!decl || !ts.isFunctionTypeNode(decl) || decl.parameters.length || decl.typeParameters) {
+			return false;
+		}
+		const result = checker.getTypeFromTypeNode(decl.type);
 		return (
-			row &&
-			checker.getTypeArguments(row).every((item, i) => {
-				return item.flags & ts.TypeFlags.Primitive || row.target.elementFlags[i] & ts.ElementFlags.Variadic;
-			})
+			!!(result.flags & ts.TypeFlags.Primitive) ||
+			(isLuaTupleType(state)(result) && everyResultSlot(item.getCallSignatures()[0].getReturnType()))
 		);
 	}
 
@@ -116,7 +160,8 @@ function isCallbackTupleParameter(state: TransformState, signature: ts.Signature
 		found &&
 		(from === to ||
 			getTupleParameter(state, from) === parameter ||
-			(isLuaTupleType(state)(from) && (from.isUnion() ? from.types : [from]).every(isResultRow)) ||
+			(isLuaTupleType(state)(from) &&
+				(everyResultSlot(from, isForwardedSpread) || everyResultSlot(to, isResultCallback))) ||
 			isTupleCallback(from, to))
 	);
 }

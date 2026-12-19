@@ -232,6 +232,52 @@ it.each([
 	expectDiagnostic(source, errors.noLuaTupleTypeArgument);
 });
 
+it("allows mapped spreads of the original elements and rejects maps that store callbacks", () => {
+	const code = `
+		type Many = LuaTuple<Row | [number, number, number]>;
+		type MapRow<A extends number[], V> = { [K in keyof A]: V };
+		function read(): Many { return pair(); }
+	`;
+	const output = project.compileSource(
+		prelude +
+			code +
+			`
+		declare function copy<T extends number[]>(fn: () => LuaTuple<T>): LuaTuple<[...MapRow<T, T[number]>]>;
+		print(select("#", ...copy(read)));
+	`,
+	);
+	expect(output).toContain('select("#", copy(read))');
+
+	expectDiagnostic(
+		code +
+			`
+			declare function store<T extends number[]>(fn: () => LuaTuple<T>): LuaTuple<[...MapRow<T, () => T>]>;
+			store(read);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
+it.each([
+	["a conditional spread", "T extends number[] ? [() => T] : never"],
+	["a mapped spread", "{ [K in keyof U]: () => T }"],
+	["a conditional first slot", '{ [K in keyof T]: K extends "0" ? () => T : T[number] }'],
+	["a nested callback", "T extends number[] ? [() => LuaTuple<[() => T]>] : never"],
+	["a callback property", "T extends number[] ? [{ read: () => T }] : never"],
+])("rejects a stored row exposed through %s", (_, spread) => {
+	expectDiagnostic(
+		`
+		type Maybe = LuaTuple<[] | Row>;
+		function read(): Maybe { return pair(); }
+		declare function wrap<T extends number[], U extends [number]>(
+			fn: () => LuaTuple<T>, slots: U
+		): LuaTuple<[true, ...(${spread})]>;
+		wrap(read, [1]);
+		`,
+		errors.noLuaTupleTypeArgument,
+	);
+});
+
 it.each([
 	[
 		"the receiver",

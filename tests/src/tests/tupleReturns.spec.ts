@@ -130,6 +130,29 @@ export = () => {
 		expect(select("#", ...defer(empty)())).to.equal(0);
 	});
 
+	it("should distinguish forwarding a callback from returning a stored row in a spread", () => {
+		type Rows = [] | Row;
+		function read(): LuaTuple<Rows> {
+			return pair();
+		}
+		function forward<T extends number[]>(
+			fn: () => LuaTuple<T>,
+		): LuaTuple<[...(T extends number[] ? [() => LuaTuple<T>] : never)]>;
+		function forward<T extends number[]>(fn: () => LuaTuple<T>) {
+			return $tuple(() => fn());
+		}
+		function store<T extends number[]>(
+			fn: () => LuaTuple<T>,
+		): LuaTuple<[...(T extends number[] ? [() => T] : never)]>;
+		function store<T extends number[]>(fn: () => LuaTuple<T>) {
+			const row: T = fn();
+			return $tuple(() => row);
+		}
+
+		expect(select("#", ...forward(read)[0]())).to.equal(2);
+		expect(store<Rows>(read)[0]().size()).to.equal(2);
+	});
+
 	it("should allow a tuple callback with an unrelated receiver and constraint", () => {
 		type Maybe = LuaTuple<[] | Row>;
 		function read(): Maybe {
