@@ -20,7 +20,6 @@
 	- array destructuring of strings follows UTF-8 character iteration
 - Added support for iterating over `SharedTable` ([#2938][2938])
 - Added math macros for the `vector` type ([#2916][2916])
-	- requires an updated `@rbxts/types` package
 - Improved destructuring emit to avoid unnecessary temporaries ([#2946][2946], [#3090][3090])
 	- single named object bindings and standalone assignments to identifiers can now omit the receiver temporary
 	- for example, `const { Terrain } = game.GetService("Workspace")` now emits `local Terrain = game:GetService("Workspace").Terrain`
@@ -59,9 +58,20 @@
 
 ### **Breaking Changes**
 - The CLI now requires Node.js `^20.19.0 || ^22.12.0 || >=23` due to the yargs update ([#2935][2935])
+- The compiler now requires `@rbxts/types` 1.0.950+, even if your project doesn't use the new `vector` math macros ([#2916][2916])
 - The TypeScript update includes new diagnostics and type-checking changes: [5.6](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html), [5.7](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-7.html), [5.8](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-8.html), and [5.9](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html)
 	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3
 - Accessing a tuple's `length` property now reports an error. Use `.size()` instead ([#2962][2962])
+- Using `LuaTuple` as a type argument where a generic expects a single value now reports an error ([#3163][3163], [#3167][3167])
+	- use a regular tuple to store values, or constrain the type parameter to `LuaTuple` for multiple returns
+	- for example, if `pair` returns `LuaTuple<[number, number]>`, specify the return type of the `map` callback
+		```diff
+		-const rows = values.map(n => pair(n));
+		+const rows = values.map((n): [number, number] => pair(n));
+		```
+- Mixing `LuaTuple` and single values in a function's return type now reports an error ([#3163][3163])
+	- use `[number, number] | undefined` for an optional tuple or `LuaTuple<[] | [number, number]>` for zero or two return values
+	- callbacks and overloads must also agree with their implementations on whether they return multiple values
 - Merging an enum with a namespace that contains runtime code now reports an error ([#3074][3074])
 - Assigning or passing functions with incompatible method and callback conventions now reports an error in more cases ([#3083][3083])
 - Generic `this` types that can change between method and callback conventions now report an error ([#3078][3078])
@@ -828,4 +838,6 @@ Changes prior to 1.0.0-beta.0 have been removed from this page since the entire 
 [3087]: https://github.com/roblox-ts/roblox-ts/pull/3087
 [3090]: https://github.com/roblox-ts/roblox-ts/pull/3090
 [3101]: https://github.com/roblox-ts/roblox-ts/pull/3101
+[3163]: https://github.com/roblox-ts/roblox-ts/pull/3163
+[3167]: https://github.com/roblox-ts/roblox-ts/pull/3167
 [roblox-ts/luau-ast#483]: https://github.com/roblox-ts/luau-ast/pull/483
