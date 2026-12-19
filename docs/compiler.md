@@ -145,6 +145,14 @@ network/isolation rules. Trace [createImportExpression.ts](../src/TSTransformer/
 the import/export transforms, [transformSourceFile.ts](../src/TSTransformer/nodes/transformSourceFile.ts), and
 TransformState's module mappings together.
 
+Incremental builds use a separate cache for rbxtsc (for example, `tsconfig.rbxtsc.tsbuildinfo`) so `tsc -b` can
+keep its own build info. When the rbxtsc cache lives outside `outDir`, rbxtsc records its path in
+`outDir/.rbxtsc-output.tsbuildinfo`. A missing or mismatched marker forces a fresh emit.
+
+When switching back to roblox-ts 3.0.0, stop watch mode and clear that version's build info before rebuilding.
+Use the configured `tsBuildInfoFile` path, typically `out/tsconfig.tsbuildinfo`, or TypeScript's default path
+for the project if the option is unset.
+
 Project references use a shared deployment when the build root contains source files, explicitly selects
 `rbxts.rojo` / `--rojo`, or is an unscoped solution with an automatically discovered Rojo file. The root supplies the
 runtime folder. Referenced packages retain their own Rojo discovery for package-local imports; games and models

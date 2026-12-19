@@ -289,9 +289,23 @@ export class ProjectBuild {
 
 		state.inputs = new Set(program.getSourceFiles().map(file => projectPathKey(file.fileName)));
 
+		// another build can replace the Luau and clean outDir without removing our external build info
+		const { buildInfoOutputPath, outDir } = pathTranslator;
+		const marker = path.join(outDir, ".rbxtsc-output.tsbuildinfo");
+		let cacheToRecord: string | undefined;
+		if (buildInfoOutputPath && !isPathDescendantOf(buildInfoOutputPath, outDir)) {
+			const cache = path.relative(outDir, buildInfoOutputPath);
+			const key = projectPathKey(marker);
+			if (outputs.files.has(key) || ts.sys.readFile(marker) !== cache) {
+				cacheToRecord = cache;
+			} else {
+				outputs.files.set(key, undefined);
+			}
+		}
+
 		const sourceFiles = new Set(getChangedSourceFiles(builder));
 		for (const [output, input] of outputs.files) {
-			if (input && !outputs.assets.has(output) && !fs.existsSync(output)) {
+			if (input && !outputs.assets.has(output) && (cacheToRecord !== undefined || !fs.existsSync(output))) {
 				const source = program.getSourceFile(input);
 				if (source && !source.isDeclarationFile && !ts.isJsonSourceFile(source)) {
 					sourceFiles.add(source);
@@ -303,6 +317,12 @@ export class ProjectBuild {
 		const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
 		if (!result.emitSkipped) {
 			syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
+
+			// cleanup removes stale markers but preserves user assets at the same path
+			if (cacheToRecord !== undefined && !fs.existsSync(marker)) {
+				fs.outputFileSync(marker, cacheToRecord);
+			}
+
 			if (
 				[...outputs.assets.values()].some(
 					({ output, input }) =>

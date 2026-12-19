@@ -12,6 +12,36 @@ beforeEach(() => {
 });
 afterEach(() => fixture.close());
 
+it.each([
+	["a non-incremental build", { incremental: false, tsBuildInfoFile: undefined }],
+	["a build with a different cache", { tsBuildInfoFile: "../cache/other.tsbuildinfo" }],
+] as const)("restores Luau after %s writes to the same outDir", (_, options) => {
+	function build(value: number, compilerOptions: Record<string, unknown> = {}) {
+		fixture.project("game", [], compilerOptions);
+		fixture.write("game/src/index.ts", `export const value = ${value};`);
+		const result = fixture.createBuild({ writeOnlyChanged: false }).build();
+		expectSuccess(result);
+		return result;
+	}
+
+	build(1);
+	const original = fixture.read("out/game/init.luau");
+	build(2, options);
+	expect(fixture.read("out/game/init.luau")).not.toBe(original);
+
+	build(1);
+	expect(fixture.read("out/game/init.luau")).toBe(original);
+	expect(build(1).emittedFiles).toEqual([]);
+});
+
+it("preserves a source asset at the cache marker path", () => {
+	fixture.project("game");
+	fixture.write("game/src/.rbxtsc-output.tsbuildinfo", "user data");
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/.rbxtsc-output.tsbuildinfo")).toBe("user data");
+});
+
 it("rejects collisions between TypeScript and rbxtsc cache paths", () => {
 	fixture.project("shared", [], { tsBuildInfoFile: "../cache/shared.tsbuildinfo" });
 	fixture.project("game", ["shared"], { tsBuildInfoFile: "../cache/shared.rbxtsc.tsbuildinfo" });
