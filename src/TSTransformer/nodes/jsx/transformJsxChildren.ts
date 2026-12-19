@@ -6,7 +6,6 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { TransformState } from "TSTransformer/classes/TransformState";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { createJsxString } from "TSTransformer/util/createJsxString";
-import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { fixupWhitespaceAndDecodeEntities } from "TSTransformer/util/fixupWhitespaceAndDecodeEntities";
 import ts from "typescript";
 
@@ -39,8 +38,4 @@ export function transformJsxChild(state: TransformState, prereqs: Prereqs, node:
 		return createJsxString(text);
 	}
 	return transformExpression(state, prereqs, node);
-}
-
-export function transformJsxChildren(state: TransformState, prereqs: Prereqs, children: ReadonlyArray<ts.JsxChild>) {
-	return ensureTransformOrder(state, prereqs, getJsxChildren(children), transformJsxChild);
 }

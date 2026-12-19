@@ -51,6 +51,25 @@ export = () => {
 		expect(n).to.equal(2);
 	});
 
+	it("clones a single spread once and clears its metatable", () => {
+		class Options {
+			value = 5;
+		}
+
+		const props = new Options();
+		let calls = 0;
+		function getProps() {
+			calls++;
+			return props;
+		}
+
+		const element = <box {...getProps()} />;
+		expect(calls).to.equal(1);
+		expect(element.props.value).to.equal(5);
+		expect(element.props === props).to.equal(false);
+		expect(getmetatable(element.props)).to.equal(undefined);
+	});
+
 	it("selects the component before props change it", () => {
 		const First = (props: Props) => <box value={props.value} />;
 		const Second = (props: Props) => <box value={props.value + 1} />;

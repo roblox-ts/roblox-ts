@@ -16,10 +16,7 @@ import { transformDeleteExpression } from "TSTransformer/nodes/expressions/trans
 import { transformElementAccessExpression } from "TSTransformer/nodes/expressions/transformElementAccessExpression";
 import { transformFunctionExpression } from "TSTransformer/nodes/expressions/transformFunctionExpression";
 import { transformIdentifier } from "TSTransformer/nodes/expressions/transformIdentifier";
-import { transformJsxElement } from "TSTransformer/nodes/expressions/transformJsxElement";
 import { transformJsxExpression } from "TSTransformer/nodes/expressions/transformJsxExpression";
-import { transformJsxFragment } from "TSTransformer/nodes/expressions/transformJsxFragment";
-import { transformJsxSelfClosingElement } from "TSTransformer/nodes/expressions/transformJsxSelfClosingElement";
 import { transformNewExpression } from "TSTransformer/nodes/expressions/transformNewExpression";
 import { transformNoSubstitutionTemplateLiteral } from "TSTransformer/nodes/expressions/transformNoSubstitutionTemplateLiteral";
 import { transformNumericLiteral } from "TSTransformer/nodes/expressions/transformNumericLiteral";
@@ -40,6 +37,7 @@ import {
 } from "TSTransformer/nodes/expressions/transformUnaryExpression";
 import { transformVoidExpression } from "TSTransformer/nodes/expressions/transformVoidExpression";
 import { transformYieldExpression } from "TSTransformer/nodes/expressions/transformYieldExpression";
+import { transformJsx } from "TSTransformer/nodes/jsx/transformJsx";
 import { markPrimitiveValue } from "TSTransformer/util/evaluation/facts";
 import { getKindName } from "TSTransformer/util/getKindName";
 import { isBooleanType, isDefinitelyType, isNumberType, isStringType, isUndefinedType } from "TSTransformer/util/types";
@@ -104,10 +102,10 @@ const TRANSFORMER_BY_KIND = createTransformerMap([
 	[ts.SyntaxKind.FalseKeyword, transformFalseKeyword],
 	[ts.SyntaxKind.FunctionExpression, withoutPrereqs(transformFunctionExpression)],
 	[ts.SyntaxKind.Identifier, withoutPrereqs(transformIdentifier)],
-	[ts.SyntaxKind.JsxElement, transformJsxElement],
+	[ts.SyntaxKind.JsxElement, transformJsx],
 	[ts.SyntaxKind.JsxExpression, transformJsxExpression],
-	[ts.SyntaxKind.JsxFragment, transformJsxFragment],
-	[ts.SyntaxKind.JsxSelfClosingElement, transformJsxSelfClosingElement],
+	[ts.SyntaxKind.JsxFragment, transformJsx],
+	[ts.SyntaxKind.JsxSelfClosingElement, transformJsx],
 	[ts.SyntaxKind.NewExpression, transformNewExpression],
 	[ts.SyntaxKind.NonNullExpression, transformTypeExpression],
 	[ts.SyntaxKind.NoSubstitutionTemplateLiteral, withoutPrereqs(transformNoSubstitutionTemplateLiteral)],

@@ -8,29 +8,87 @@ import { transformJsxTagName } from "TSTransformer/nodes/jsx/transformJsxTagName
 import { transformEntityName } from "TSTransformer/nodes/transformEntityName";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { getBindingKey, getBindingUsage, JsxNamespaceUse } from "TSTransformer/util/evaluation/bindings";
+import { effectsCommute, getEffects } from "TSTransformer/util/evaluation/effects";
+import { markBinding } from "TSTransformer/util/evaluation/facts";
+import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
+
+// synthetic JSX names carry no symbol, so resolve them at the use site
+function bindJsxIdentifier(state: TransformState, node: ts.Node, id: luau.IndexableExpression) {
+	if (luau.isIdentifier(id)) {
+		const symbol = state.typeChecker.resolveName(id.name, node, ts.SymbolFlags.Value, false);
+		if (symbol) {
+			markBinding(id, symbol, getBindingKey(state, symbol, node));
+		}
+		return symbol;
+	}
+}
+
+function needsFactoryCapture(state: TransformState, node: ts.Node, factory: luau.IndexableExpression, args: Prereqs) {
+	const effects = getEffects(args.statements);
+	const root = luau.isPropertyAccessExpression(factory) ? factory.expression : factory;
+	const symbol = bindJsxIdentifier(state, node, root);
+	if (!symbol) {
+		return !effectsCommute(getEffects(factory), effects);
+	}
+
+	const declaration = ts.skipAlias(symbol, state.typeChecker).valueDeclaration;
+	if (luau.isPropertyAccessExpression(factory) && declaration) {
+		const use = getBindingUsage(state, node.getSourceFile()).jsxNamespaceUse;
+		if (ts.isModuleDeclaration(declaration)) {
+			if (
+				use === JsxNamespaceUse.Implicit &&
+				!ts.hasSyntacticModifier(declaration, ts.ModifierFlags.Export | ts.ModifierFlags.Ambient)
+			) {
+				const member = state.typeChecker.getTypeOfSymbol(symbol).getProperty(factory.name);
+				if (member && member.flags & ts.SymbolFlags.Function) {
+					return false;
+				}
+			}
+			if (use !== JsxNamespaceUse.Escapes || declaration.getSourceFile() !== node.getSourceFile()) {
+				return effects.writesHeap;
+			}
+		}
+		if (
+			use !== JsxNamespaceUse.Escapes &&
+			ts.isVariableDeclaration(declaration) &&
+			declaration.initializer &&
+			ts.isObjectLiteralExpression(skipDownwards(declaration.initializer))
+		) {
+			return effects.writesHeap || !effectsCommute(getEffects(root), effects);
+		}
+	}
+
+	return !effectsCommute(getEffects(factory), effects);
+}
 
 export function transformJsx(
 	state: TransformState,
 	prereqs: Prereqs,
-	node: ts.JsxElement | ts.JsxSelfClosingElement,
-	tagName: ts.JsxTagNameExpression,
-	attributes: ts.JsxAttributes,
-	children: ReadonlyArray<ts.JsxChild>,
+	node: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
 ) {
-	// jsxFactoryEntity seems to always be defined and will default to `React.createElement`
-	const jsxFactoryEntity = state.resolver.getJsxFactoryEntity(node);
-	assert(jsxFactoryEntity, "Expected jsxFactoryEntity to be defined");
+	const entity = state.resolver.getJsxFactoryEntity(node);
+	assert(entity, "Expected jsxFactoryEntity to be defined");
+	let factory = convertToIndexableExpression(transformEntityName(state, entity));
 
-	const createElementExpression = convertToIndexableExpression(transformEntityName(state, jsxFactoryEntity));
+	const opening = ts.isJsxElement(node) ? node.openingElement : node;
+	const tag = ts.isJsxFragment(opening) ? opening.openingFragment : opening.tagName;
+	const props = ts.isJsxFragment(opening) ? undefined : opening.attributes;
+	const children = ts.isJsxSelfClosingElement(node) ? [] : getJsxChildren(node.children);
+	const args = props?.properties.length ? [tag, props, ...children] : [tag, ...children];
 
-	// order all factory arguments together so child prerequisites also respect the tag and props
-	const childNodes = getJsxChildren(children);
-	const args =
-		attributes.properties.length > 0 || childNodes.length > 0 ? [tagName, attributes, ...childNodes] : [tagName];
-	const expressions = ensureTransformOrder(state, prereqs, args, (state, prereqs, arg) => {
+	// order the tag, props and children together before moving work past the factory
+	const argsPrereqs = new Prereqs();
+	const expressions = ensureTransformOrder(state, argsPrereqs, args, (state, prereqs, arg) => {
+		if (ts.isJsxOpeningFragment(arg)) {
+			const name = state.resolver.getJsxFragmentFactoryEntity(node) ?? ts.factory.createIdentifier("Fragment");
+			const fragment = convertToIndexableExpression(transformEntityName(state, name));
+			bindJsxIdentifier(state, node, fragment);
+			return fragment;
+		}
 		if (ts.isJsxTagNameExpression(arg)) {
-			return transformJsxTagName(state, arg);
+			return transformJsxTagName(state, prereqs, arg);
 		}
 		if (ts.isJsxAttributes(arg)) {
 			return transformJsxAttributes(state, prereqs, arg);
@@ -38,5 +96,12 @@ export function transformJsx(
 		return transformJsxChild(state, prereqs, arg);
 	});
 
-	return luau.call(createElementExpression, expressions);
+	if (!props?.properties.length && children.length > 0) {
+		expressions.splice(1, 0, luau.nil());
+	}
+	if (!luau.list.isEmpty(argsPrereqs.statements) && needsFactoryCapture(state, node, factory, argsPrereqs)) {
+		factory = prereqs.pushToVar(factory, "fn");
+	}
+	prereqs.pushList(argsPrereqs.statements);
+	return luau.call(factory, expressions);
 }
