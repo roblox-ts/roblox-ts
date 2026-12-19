@@ -1,7 +1,6 @@
 import luau from "@roblox-ts/luau-ast";
 import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
-import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { getFirstConstructSymbol } from "TSTransformer/util/types";
@@ -21,7 +20,6 @@ export function transformNewExpression(state: TransformState, prereqs: Prereqs, 
 	}
 
 	getValidatedSignature(state, node);
-	const expression = convertToIndexableExpression(transformExpression(state, prereqs, node.expression));
-	const args = node.arguments ? ensureTransformOrder(state, prereqs, node.arguments) : [];
-	return luau.call(luau.property(expression, "new"), args);
+	const [expression, ...args] = ensureTransformOrder(state, prereqs, [node.expression, ...(node.arguments ?? [])]);
+	return luau.call(luau.property(convertToIndexableExpression(expression), "new"), args);
 }

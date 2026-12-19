@@ -56,6 +56,59 @@ return nil
 "
 `;
 
+exports[`preserves prerequisites for computed method names in the enclosing scope and in a closure 1`] = `
+"local TS = _G[script]
+local key = 0
+key += 1
+local methods = {
+	[key] = TS.async(function(self) end),
+}
+local other = 0
+local factories = { function()
+	other += 1
+	return {
+		[other] = function(self) end,
+	}
+end }
+local _key = other
+local row = {
+	[_key] = factories[1](),
+}
+return nil
+"
+`;
+
+exports[`preserves prerequisites for computed object and Map keys that can change during value evaluation 1`] = `
+"local key = 1
+local saved = key
+local scores = { 1, 3 }
+local function step()
+	local _original = key
+	key += 1
+	return _original
+end
+local _key = key
+local row = {
+	[_key] = (table.find(scores, step()) or 0) - 1,
+}
+local _key_1 = key
+local map = {
+	[0] = 10,
+	[_key_1] = step(),
+	[4] = 20,
+}
+local stable = {
+	[saved] = step(),
+	[key] = key + 1,
+}
+local stableMap = {
+	[saved] = step(),
+	[key] = key + 1,
+}
+return nil
+"
+`;
+
 exports[`preserves prerequisites for conditional macro expansion inside an optional call 1`] = `
 "local first = { 1, 2 }
 local second = { 3, 4 }

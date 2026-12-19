@@ -1,0 +1,25 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures constructors and tags only when later prerequisites conflict 1`] = `
+"local i = 0
+Box.new()
+tag({ "plain" })
+local _original = i
+i += 1
+Box.new(_original)
+local _original_1 = i
+i += 1
+tag({ "value ", "" }, _original_1)
+boxes[i + 1].new(i)
+tags[i + 1]({ "value ", "" }, i)
+local _exp = boxes[i + 1]
+local _original_2 = i
+i += 1
+_exp.new(_original_2)
+local _exp_1 = tags[i + 1]
+local _original_3 = i
+i += 1
+_exp_1({ "value ", "" }, _original_3)
+return nil
+"
+`;
