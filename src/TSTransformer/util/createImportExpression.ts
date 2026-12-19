@@ -11,7 +11,7 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { createGetService } from "TSTransformer/util/createGetService";
 import { propertyAccessExpressionChain } from "TSTransformer/util/expressionChain";
-import { getSourceFileFromModuleSpecifier } from "TSTransformer/util/getSourceFileFromModuleSpecifier";
+import { resolveModuleSpecifier } from "TSTransformer/util/resolveModuleSpecifier";
 import ts from "typescript";
 
 function getAbsoluteImport(moduleRbxPath: RbxPath) {
@@ -48,6 +48,17 @@ function getRelativeImport(sourceRbxPath: RbxPath, moduleRbxPath: RbxPath) {
 	return pathExpressions;
 }
 
+function validateModule(state: TransformState, scope: string) {
+	const scopedModules = path.join(state.data.nodeModulesPath, scope);
+	assert(state.compilerOptions.typeRoots);
+	for (const typeRoot of state.compilerOptions.typeRoots) {
+		if (path.normalize(scopedModules) === path.normalize(typeRoot)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function findRelativeRbxPath(moduleOutPath: string, pkgRojoResolvers: Array<RojoResolver>) {
 	for (const pkgRojoResolver of pkgRojoResolvers) {
 		const relativeRbxPath = pkgRojoResolver.getRbxPathFromFilePath(moduleOutPath);
@@ -62,7 +73,7 @@ function getNodeModulesImportParts(
 	sourceFile: ts.SourceFile,
 	moduleSpecifier: ts.Expression,
 	moduleOutPath: string,
-	moduleFilename: string,
+	resolvedModule: ts.ResolvedModuleFull,
 ) {
 	const relativePath = path.relative(state.data.nodeModulesPath, moduleOutPath);
 	const moduleScope = relativePath.split(path.sep)[0];
@@ -73,8 +84,8 @@ function getNodeModulesImportParts(
 			errors.failedSymlinkResolve(
 				moduleSpecifier,
 				state.data.nodeModulesPath,
-				moduleFilename,
-				state.guessVirtualPath(moduleFilename),
+				resolvedModule.resolvedFileName,
+				resolvedModule.originalPath && path.normalize(resolvedModule.originalPath),
 				relativePath,
 			),
 		);
@@ -84,7 +95,7 @@ function getNodeModulesImportParts(
 		return [luau.none()];
 	}
 
-	if (!state.isPackageScope(path.join(state.data.nodeModulesPath, moduleScope))) {
+	if (!validateModule(state, moduleScope)) {
 		DiagnosticService.addDiagnostic(errors.noInvalidScope(moduleSpecifier));
 		return [luau.none()];
 	}
@@ -195,19 +206,22 @@ function getProjectImportParts(
 }
 
 export function getImportParts(state: TransformState, sourceFile: ts.SourceFile, moduleSpecifier: ts.Expression) {
-	const moduleFile = getSourceFileFromModuleSpecifier(state, moduleSpecifier);
-	if (!moduleFile) {
+	const resolution = resolveModuleSpecifier(state, moduleSpecifier);
+	if (!resolution?.sourceFile) {
 		DiagnosticService.addDiagnostic(errors.noModuleSpecifierFile(moduleSpecifier));
 		return [luau.none()];
 	}
 
-	const virtualPath = state.guessVirtualPath(moduleFile.fileName) || moduleFile.fileName;
-	const referencePath = state.data.projectReferencePaths?.get(getCanonicalFileName(path.normalize(virtualPath)));
+	// several symlinks can lead to the same source file, so keep the path used by this import
+	const { sourceFile: moduleFile, resolvedModule } = resolution;
+	const virtualPath = resolvedModule.originalPath ?? moduleFile.fileName;
+	const pathKey = getCanonicalFileName(path.normalize(virtualPath));
+	const referencePath = state.data.projectReferencePaths?.get(pathKey);
 
 	if (referencePath === undefined && ts.isInsideNodeModules(virtualPath)) {
-		const mappedPath = state.nodeModulesPathMapping.get(getCanonicalFileName(path.normalize(virtualPath)));
+		const mappedPath = state.nodeModulesPathMapping.get(pathKey);
 		const moduleOutPath = state.pathTranslator.getImportPath(mappedPath ?? virtualPath, /* isNodeModule */ true);
-		return getNodeModulesImportParts(state, sourceFile, moduleSpecifier, moduleOutPath, moduleFile.fileName);
+		return getNodeModulesImportParts(state, sourceFile, moduleSpecifier, moduleOutPath, resolvedModule);
 	} else {
 		let moduleOutPath = referencePath ?? state.pathTranslator.getImportPath(virtualPath);
 

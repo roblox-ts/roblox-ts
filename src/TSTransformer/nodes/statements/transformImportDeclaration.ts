@@ -8,8 +8,8 @@ import { transformPropertyName } from "TSTransformer/nodes/transformPropertyName
 import { cleanModuleName } from "TSTransformer/util/cleanModuleName";
 import { createImportExpression } from "TSTransformer/util/createImportExpression";
 import { getOriginalSymbolOfNode } from "TSTransformer/util/getOriginalSymbolOfNode";
-import { getSourceFileFromModuleSpecifier } from "TSTransformer/util/getSourceFileFromModuleSpecifier";
 import { isSymbolOfValue } from "TSTransformer/util/isSymbolOfValue";
+import { resolveModuleSpecifier } from "TSTransformer/util/resolveModuleSpecifier";
 import ts from "typescript";
 
 function countImportExpUses(state: TransformState, importClause: ts.ImportClause) {
@@ -75,7 +75,7 @@ export function transformImportDeclaration(state: TransformState, node: ts.Impor
 		if (importClauseName) {
 			const symbol = getOriginalSymbolOfNode(state.typeChecker, importClauseName);
 			if (state.resolver.isReferencedAliasDeclaration(importClause) && (!symbol || isSymbolOfValue(symbol))) {
-				const moduleFile = getSourceFileFromModuleSpecifier(state, node.moduleSpecifier);
+				const moduleFile = resolveModuleSpecifier(state, node.moduleSpecifier)?.sourceFile;
 				const moduleSymbol = moduleFile && state.typeChecker.getSymbolAtLocation(moduleFile);
 				if (moduleSymbol && state.getModuleExports(moduleSymbol).some(v => v.name === "default")) {
 					transformVariable(
