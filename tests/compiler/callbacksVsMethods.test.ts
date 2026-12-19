@@ -214,3 +214,25 @@ it("rejects callable assertions on implicit arguments without an implementation"
 		}
 	}
 });
+
+it("checks the receiver of a contextually typed array initializer", () => {
+	const source = `
+		declare global {
+			interface Array<T> { (this: { tag: string }, value: number): number; }
+		}
+		const entries = [1, 2];
+		const callback: (value: number) => number = [3, 4];
+	`;
+
+	try {
+		createTestProject().compileSource(source);
+		throw new Error("Expected a receiver diagnostic");
+	} catch (error) {
+		if (!(error instanceof DiagnosticError)) {
+			throw error;
+		}
+
+		expect(error.diagnostics.map(getDiagnosticId)).toEqual([errors.expectedFunctionGotMethod.id]);
+		expect(error.diagnostics[0]).toMatchObject({ start: source.indexOf("[3, 4]"), length: 6 });
+	}
+});
