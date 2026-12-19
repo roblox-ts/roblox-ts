@@ -1,0 +1,72 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`captures only JSX arguments that conflict with later prerequisites 1`] = `
+"local function Box(props)
+	return props.value
+end
+local n = 1
+local initial = n
+local simple = React.createElement("box", {
+	value = n,
+}, n)
+local _original = n
+n += 1
+local stable = React.createElement(Box, {
+	value = initial,
+}, _original)
+local _exp = {
+	value = n,
+}
+local _original_1 = n
+n += 1
+local changing = React.createElement(Box, _exp, _original_1)
+local _original_2 = n
+n += 1
+local firstProp = React.createElement("box", {
+	value = _original_2,
+})
+local spread = React.createElement("box", setmetatable(table.clone({
+	value = n,
+}), nil))
+return {
+	simple = simple,
+	stable = stable,
+	changing = changing,
+	firstProp = firstProp,
+	spread = spread,
+}
+"
+`;
+
+exports[`saves a replaceable factory only when hoisted work can replace it 1`] = `
+"local function first(_tag, props, child)
+	return props.value + child
+end
+local React = {
+	createElement = first,
+}
+local function swap()
+	React.createElement = function()
+		return 99
+	end
+	return 1
+end
+local n = 2
+local _original = n
+n += 1
+local stable = React.createElement("box", {
+	value = 1,
+}, _original)
+local _fn = React.createElement
+local _exp = {
+	value = swap(),
+}
+local _original_1 = n
+n += 1
+local changing = _fn("box", _exp, _original_1)
+return {
+	stable = stable,
+	changing = changing,
+}
+"
+`;

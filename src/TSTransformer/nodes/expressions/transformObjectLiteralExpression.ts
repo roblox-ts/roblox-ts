@@ -35,26 +35,28 @@ function transformPropertyAssignment(
 	assignToMapPointer(prereqs, ptr, left, right);
 }
 
-function transformSpreadAssignment(
+export function transformSpreadAssignment(
 	state: TransformState,
 	prereqs: Prereqs,
 	ptr: MapPointer,
-	property: ts.SpreadAssignment,
+	property: ts.SpreadAssignment | ts.JsxSpreadAttribute,
 ) {
-	const expType = state.typeChecker.getNonOptionalType(state.getType(property.expression));
+	const type = state.getType(property.expression);
+	const expType = state.typeChecker.getNonOptionalType(type);
 	const symbol = getFirstDefinedSymbol(state, expType);
 	if (symbol && state.services.macroManager.isMacroOnlyClass(symbol)) {
 		DiagnosticService.addDiagnostic(errors.noMacroObjectSpread(property));
 	}
 
-	const type = state.getType(property.expression);
 	const definitelyObject = isDefinitelyType(type, isObjectType);
 
 	if (definitelyObject && luau.isMap(ptr.value) && luau.list.isEmpty(ptr.value.fields)) {
-		ptr.value = prereqs.pushToVar(
-			luau.call(luau.globals.table.clone, [transformExpression(state, prereqs, property.expression)]),
-			ptr.name,
-		);
+		const clone = luau.call(luau.globals.table.clone, [transformExpression(state, prereqs, property.expression)]);
+		// a single JSX spread needs no further writes to the cloned props
+		if (ts.isJsxSpreadAttribute(property) && property.parent.properties.length === 1) {
+			return luau.call(luau.globals.setmetatable, [clone, luau.nil()]);
+		}
+		ptr.value = prereqs.pushToVar(clone, ptr.name);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.CallStatement, {
 				// Explicitly remove metatable because things like classes can be spread
@@ -67,7 +69,7 @@ function transformSpreadAssignment(
 	disableMapInline(prereqs, ptr);
 	let spreadExp = transformExpression(state, prereqs, property.expression);
 	if (!definitelyObject) {
-		spreadExp = prereqs.pushToVarIfComplex(spreadExp, "spread");
+		spreadExp = prereqs.pushToVarIfComplex(spreadExp, ts.isJsxSpreadAttribute(property) ? "attribute" : "spread");
 	}
 
 	const keyId = luau.tempId("k");

@@ -18,15 +18,25 @@ function getExecutionScope(node: ts.Node) {
 	return node;
 }
 
+export enum JsxNamespaceUse {
+	Implicit,
+	Member,
+	Escapes,
+}
+
 export interface BindingUsage {
+	readonly jsxNamespaceUse: JsxNamespaceUse;
 	readonly captured: ReadonlySet<ts.Symbol>;
 	readonly writtenByClosure: ReadonlySet<ts.Symbol>;
 }
 
-function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile): BindingUsage {
+export function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile): BindingUsage {
 	const cache = state.multiTransformState.bindingUsageBySourceFile;
 	let usage = cache.get(sourceFile);
 	if (!usage) {
+		const jsxNamespace =
+			sourceFile.languageVariant === ts.LanguageVariant.JSX && state.typeChecker.getJsxNamespace(sourceFile);
+		let jsxNamespaceUse = JsxNamespaceUse.Implicit;
 		const captured = new Set<ts.Symbol>();
 		const writtenByClosure = new Set<ts.Symbol>();
 		function visit(node: ts.Node) {
@@ -35,6 +45,18 @@ function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile): Bind
 					? state.typeChecker.getShorthandAssignmentValueSymbol(node.parent)
 					: state.typeChecker.getSymbolAtLocation(node);
 				const declaration = symbol?.valueDeclaration;
+				// an explicit reference can replace a member or expose the factory table to arbitrary code
+				if (
+					node.escapedText === jsxNamespace &&
+					node.parent !== declaration &&
+					!ts.isModuleDeclaration(node.parent)
+				) {
+					if (!ts.isPropertyAccessExpression(node.parent)) {
+						jsxNamespaceUse = JsxNamespaceUse.Escapes;
+					} else if (jsxNamespaceUse === JsxNamespaceUse.Implicit) {
+						jsxNamespaceUse = JsxNamespaceUse.Member;
+					}
+				}
 				if (
 					symbol &&
 					declaration &&
@@ -50,14 +72,14 @@ function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile): Bind
 			ts.forEachChild(node, visit);
 		}
 		visit(sourceFile);
-		usage = { captured, writtenByClosure };
+		usage = { captured, writtenByClosure, jsxNamespaceUse };
 		cache.set(sourceFile, usage);
 	}
 	return usage;
 }
 
 // unknown callees can only rebind a local if some closure has access to it
-export function getBindingKey(state: TransformState, symbol: ts.Symbol, reference: ts.Identifier): BindingKey {
+export function getBindingKey(state: TransformState, symbol: ts.Symbol, reference: ts.Node): BindingKey {
 	const cache = state.multiTransformState.bindingKeys;
 	const existing = cache.get(symbol);
 	if (existing) {
