@@ -1,5 +1,24 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`captures a direct callee only when a nested argument changes its input 1`] = `
+"local function get(value)
+	return function(arg)
+		return value + arg
+	end
+end
+local x = 1
+local other = 2
+local _original = other
+other += 1
+get(x)(id(_original))
+local _fn = get(x)
+local _original_1 = x
+x += 1
+_fn(id(_original_1))
+return nil
+"
+`;
+
 exports[`captures constructors and tags only when later prerequisites conflict 1`] = `
 "local i = 0
 Box.new()
