@@ -11,6 +11,7 @@ import {
 	syncProjectOutputs,
 	validateProjectOutputs,
 } from "Project/functions/getProjectOutputs";
+import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
 import { ProjectOptions } from "Shared/types";
@@ -143,9 +144,7 @@ export class ProjectBuild {
 				return true;
 			}
 		}
-		return (
-			/^.+\.project\.json$/.test(path.basename(filePath)) && this.isRojoConfigDirectory(path.dirname(filePath))
-		);
+		return isRojoProjectFile(filePath) && this.isRojoConfigDirectory(path.dirname(filePath));
 	}
 
 	public isRojoConfigDirectory(directory: string) {

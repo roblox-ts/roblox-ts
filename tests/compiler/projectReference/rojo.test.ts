@@ -334,3 +334,37 @@ it.each([false, true])("recovers after repairing a newly referenced nested proje
 		await watch.close();
 	}
 });
+
+it.each([false, true])("settles after copying a nested project with CLI defaults (polling=%s)", async usePolling => {
+	const update = (name: string) =>
+		fixture.json("shared/src/default.project.json", { name: "nested", tree: { [name]: { $path: "init.luau" } } });
+	update("before");
+
+	const watch = await startWatch(fixture, usePolling, "cli");
+	try {
+		expect(fixture.read("out/game/init.luau")).toContain('"shared", "before"');
+
+		await watch.edit(() => update("after"));
+		expect(fixture.read("out/game/init.luau")).toContain('"shared", "after"');
+		await watch.expectNoBuild(() => {});
+	} finally {
+		await watch.close();
+	}
+});
+
+it("skips unchanged Rojo projects while retaining normal asset writes", () => {
+	fixture.json("shared/src/default.project.json", { name: "nested", tree: { current: { $path: "init.luau" } } });
+	fixture.json("shared/src/.project.json", { value: 1 });
+	const build = fixture.createBuild({ writeOnlyChanged: false });
+	expectSuccess(build.build());
+
+	const project = fixture.file("out/shared/default.project.json");
+	const asset = fixture.file("out/shared/.project.json");
+	const timestamp = new Date("2020-01-01T00:00:00Z");
+	fs.utimesSync(project, timestamp, timestamp);
+	fs.utimesSync(asset, timestamp, timestamp);
+
+	expectSuccess(build.build());
+	expect(fs.statSync(project).mtimeMs).toBe(timestamp.getTime());
+	expect(fs.statSync(asset).mtimeMs).not.toBe(timestamp.getTime());
+});

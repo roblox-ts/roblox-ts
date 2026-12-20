@@ -3,6 +3,7 @@ import path from "path";
 import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
 import { checkFileName } from "Project/functions/checkFileName";
 import { getIncludeFiles } from "Project/functions/getIncludeFiles";
+import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { transformDeclarationFile } from "Project/functions/transformDeclarationFile";
 import { ProjectError } from "Shared/errors/ProjectError";
 import { assert } from "Shared/util/assert";
@@ -148,8 +149,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 			}
 		} else {
 			// a composite root can include deployment configs beside tsconfig, not just source assets
-			const isDeploymentConfig =
-				path.dirname(input) === project.data.projectPath && /^.+\.project\.json$/.test(path.basename(input));
+			const isDeploymentConfig = path.dirname(input) === project.data.projectPath && isRojoProjectFile(input);
 			if (graph.configPaths.has(input) || buildInfoPaths.has(projectPathKey(input)) || isDeploymentConfig) {
 				return;
 			}
@@ -205,7 +205,12 @@ export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: bo
 			continue;
 		}
 
-		if (writeOnlyChanged && fs.existsSync(output) && fs.readFileSync(output).equals(fs.readFileSync(input))) {
+		// rewriting a nested Rojo project would trigger its own watcher on every build
+		if (
+			(writeOnlyChanged || isRojoProjectFile(output)) &&
+			fs.existsSync(output) &&
+			fs.readFileSync(output).equals(fs.readFileSync(input))
+		) {
 			continue;
 		}
 
