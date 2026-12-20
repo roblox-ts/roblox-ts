@@ -1,0 +1,22 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`applies for-of assignment defaults before storing the yielded value 1`] = `
+"local value = 7
+for _, _binding in iterator do
+	if _binding == nil then
+		_binding = value + 1
+	end
+	value = _binding
+	print(value)
+end
+for _, _binding in iterator do
+	local _exp = target()
+	local _index = key() + 1
+	if _binding == nil then
+		_binding = fallback()
+	end
+	_exp[_index] = _binding
+end
+return nil
+"
+`;
