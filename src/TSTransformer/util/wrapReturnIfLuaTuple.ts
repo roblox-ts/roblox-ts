@@ -5,15 +5,10 @@ import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { isUsedAsStatement } from "TSTransformer/util/isUsedAsStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
-import { getValidatedSignature, hasSingleValueDeclaration } from "TSTransformer/util/validateLuaTuple";
+import { getValidatedSignature, hasSingleValueDeclaration, TupleCall } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
-export function wrapReturnIfLuaTuple(
-	state: TransformState,
-	node: ts.CallExpression | ts.TaggedTemplateExpression,
-	exp: luau.Expression,
-	isMacro = false,
-) {
+export function wrapReturnIfLuaTuple(state: TransformState, node: TupleCall, exp: luau.Expression, isMacro = false) {
 	const signature = getValidatedSignature(state, node);
 	if (!signature) {
 		return exp;
@@ -44,7 +39,7 @@ export function wrapReturnIfLuaTuple(
 		return exp;
 	}
 
-	const callee = skipDownwards(ts.isCallExpression(node) ? node.expression : node.tag);
+	const callee = skipDownwards(ts.isTaggedTemplateExpression(node) ? node.tag : node.expression);
 	if (!luau.isCall(exp) || hasSingleValueDeclaration(state, signature, callee)) {
 		DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
 		return exp;

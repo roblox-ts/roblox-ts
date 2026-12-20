@@ -31,6 +31,26 @@ it("captures a stored call once and forwards multiple returns directly", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("captures stored constructor results and uses multiple returns directly", () => {
+	const output = project.compileSource(`
+		type Pair = LuaTuple<[number, number]>;
+		declare const C: new (n: number) => Pair;
+		interface Box<T> { read: new () => T }
+		declare const box: Box<Pair>;
+		declare const Row: new (n: number) => [number, number];
+		function forward(): Pair { return new C(25); }
+		let [a, b] = new C(25);
+		[a, b] = new C(35);
+		const second = new C(45)[1];
+		const stored = new C(55);
+		print(...new C(65));
+		[a, b] = new box.read();
+		const [x, y] = new Row(75);
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("forwards inferred LuaTuple unions directly with or without an alias", () => {
 	const compile = (result: string) =>
 		project.compileSource(`
@@ -359,6 +379,7 @@ it.each(["() => value", "send", "$tuple(send)"])("rejects a stored tuple escapin
 
 it.each([
 	["a method call", "read(): T", "print((api.read())[1]);"],
+	["a constructor call", "read: new () => T", "new api.read();"],
 	["a grouped computed call", "read(): T", "print(((api[name])())[1]);"],
 	["a default binding", "read?: () => T", "export const { read: get = pair } = api;"],
 	["a computed binding", "read?: () => T", "export const { [name]: get } = api;"],
@@ -441,6 +462,7 @@ it.each([
 it.each([
 	["a mixed return", "function read(): Pair | undefined { return pair(); }"],
 	["an external mixed return", "declare function read(): Pair | undefined; read();"],
+	["a mixed constructor return", "declare const C: new () => Pair | undefined; new C();"],
 ])("rejects %s", (_, source) => {
 	expectDiagnostic(source, errors.noMixedLuaTupleReturn);
 });
