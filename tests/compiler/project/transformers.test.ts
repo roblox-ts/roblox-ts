@@ -94,3 +94,32 @@ it.each(["project", "cli"] as const)(
 		}
 	},
 );
+
+it("runs only the child plugin when a tsconfig overrides inherited plugins", () => {
+	const base = fs.readJsonSync(fixture.file("base.json"));
+	base.compilerOptions.plugins = [{ transform: "../plugin.cjs", tag: "inherited" }];
+	fixture.json("base.json", base);
+	fixture.project("game", [], { plugins: [{ transform: "../plugin.cjs", tag: "own" }] });
+	fixture.write(
+		"plugin.cjs",
+		`module.exports = (_program, config) => context => source =>
+	context.factory.updateSourceFile(source, [
+		context.factory.createExpressionStatement(
+			context.factory.createCallExpression(context.factory.createIdentifier("print"), undefined, [
+				context.factory.createStringLiteral(config.tag),
+			]),
+		),
+		...source.statements,
+	]);`,
+	);
+	const { data } = fixture.createBuild().graph.root;
+	const builder = createProjectProgram(data);
+
+	expectSuccess(
+		compileFiles(builder.getProgram(), data, createPathTranslator(builder, data), getChangedSourceFiles(builder)),
+	);
+
+	const output = fixture.read("out/game/init.luau");
+	expect(output).toContain('print("own")');
+	expect(output).not.toContain('print("inherited")');
+});
