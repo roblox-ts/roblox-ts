@@ -115,6 +115,81 @@ it.each([false, true])("recovers when a newly selected child Rojo file is create
 	}
 });
 
+function nestedGameProject(tree: unknown = { $path: "code" }) {
+	fixture.json("game/src/lib/default.project.json", { name: "inner", tree });
+	fixture.write("game/src/lib/code/item.ts", "export const item = 1;");
+	fixture.write("game/src/index.ts", 'import { item } from "./lib/code/item"; export const result = item;');
+}
+
+it("loads a nested project copied by the same project before compiling it", () => {
+	nestedGameProject();
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/init.luau")).toContain('"game", "inner", "item"');
+});
+
+it("recompiles when a nested project copied by the same project changes", () => {
+	nestedGameProject();
+	const build = fixture.createBuild();
+	expectSuccess(build.build());
+	expect(fixture.read("out/game/init.luau")).toContain('"game", "inner", "item"');
+
+	nestedGameProject({ changed: { $path: "code" } });
+	expectSuccess(build.build());
+	expect(fixture.read("out/game/init.luau")).toContain('"game", "inner", "changed", "item"');
+});
+
+it("preserves a copied nested project when a build fails", () => {
+	nestedGameProject();
+	const build = fixture.createBuild();
+	expectSuccess(build.build());
+	const config = fixture.read("out/game/lib/default.project.json");
+	const output = fixture.read("out/game/init.luau");
+
+	nestedGameProject({ changed: { $path: "code" } });
+	fixture.write("game/src/index.ts", 'export const result: number = "invalid";');
+	expect(build.build().emitSkipped).toBe(true);
+
+	expect(fixture.read("out/game/lib/default.project.json")).toBe(config);
+	expect(fixture.read("out/game/init.luau")).toBe(output);
+});
+
+it("does not leave a copied nested project behind when a transformer throws", () => {
+	nestedGameProject();
+	const config = fs.readJsonSync(fixture.file("game/tsconfig.json"));
+	config.compilerOptions.plugins = [{ transform: "../plugin.cjs" }];
+	fixture.json("game/tsconfig.json", config);
+	fixture.write(
+		"plugin.cjs",
+		`module.exports = () => () => source => {
+	if (source.text.includes("item = 1")) {
+		throw new Error("plugin failed");
+	}
+	return source;
+};`,
+	);
+
+	expect(() => fixture.createBuild().build()).toThrow("plugin failed");
+	expect(fs.existsSync(fixture.file("out/game/lib/default.project.json"))).toBe(false);
+});
+
+it("restores a copied nested project when the source config is invalid", () => {
+	nestedGameProject();
+	const build = fixture.createBuild();
+	expectSuccess(build.build());
+	const config = fixture.read("out/game/lib/default.project.json");
+	const output = fixture.read("out/game/init.luau");
+
+	fixture.write("game/src/lib/default.project.json", "{");
+	expect(build.build().emitSkipped).toBe(true);
+	expect(fixture.read("out/game/lib/default.project.json")).toBe(config);
+	expect(fixture.read("out/game/init.luau")).toBe(output);
+
+	nestedGameProject({ repaired: { $path: "code" } });
+	expectSuccess(build.build());
+	expect(fixture.read("out/game/init.luau")).toContain('"game", "inner", "repaired", "item"');
+});
+
 it("loads nested project files copied by a dependency before compiling its consumer", () => {
 	fixture.json("shared/src/default.project.json", {
 		name: "nested",
