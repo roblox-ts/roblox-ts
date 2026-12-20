@@ -95,10 +95,7 @@ function tryInlinePattern(
 		if (ts.isOmittedExpression(element)) {
 			luau.list.push(ids, luau.tempId());
 		} else if (ts.isBindingElement(element)) {
-			const id = transformBindingName(state, element.name, bindings.statements);
-			if (element.initializer) {
-				bindings.push(transformInitializer(state, id, element.initializer));
-			}
+			const id = transformBindingName(state, element.name, bindings.statements, element.initializer);
 			luau.list.push(ids, id);
 		} else {
 			const value = luau.tempId("binding");

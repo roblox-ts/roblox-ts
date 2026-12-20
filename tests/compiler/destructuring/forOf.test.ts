@@ -13,3 +13,14 @@ it("applies for-of assignment defaults before storing the yielded value", () => 
 
 	expect(output).toMatchSnapshot();
 });
+
+it("applies for-of binding defaults before nested destructuring", () => {
+	const output = createTestProject().compileSource(`
+		declare const iterator: IterableFunction<LuaTuple<[number, number[]?, { value: number }?]>>;
+		for (const [key, [a] = [key], { value: b } = { value: a }] of iterator) {
+			print(a, b);
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});

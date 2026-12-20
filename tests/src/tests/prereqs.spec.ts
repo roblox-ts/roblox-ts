@@ -446,6 +446,29 @@ export = () => {
 		expect(values.size()).to.equal(0);
 	});
 
+	it("should apply for-of binding defaults before nested destructuring", () => {
+		let calls = 0;
+		const iterator = (() => {
+			calls++;
+			if (calls === 1) {
+				return $tuple(1, undefined, undefined);
+			}
+			if (calls === 2) {
+				return $tuple(2, [3], { value: 4 });
+			}
+			return $tuple();
+		}) as IterableFunction<LuaTuple<[number, number[]?, { value: number }?]>>;
+
+		let defaults = 0;
+		const seen = new Array<number>();
+		for (const [, [a] = [++defaults], { value: b } = { value: ++defaults }] of iterator) {
+			seen.push(a, b);
+		}
+
+		expect(seen.join(",")).to.equal("1,2,3,4");
+		expect(defaults).to.equal(2);
+	});
+
 	it("should read the previous value in a for-of assignment default", () => {
 		let value: string | number = "old";
 		for ([, value = `${value}!`] of string.gmatch("a", "(.)")) {}

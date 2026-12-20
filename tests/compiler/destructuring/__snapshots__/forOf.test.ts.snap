@@ -20,3 +20,21 @@ end
 return nil
 "
 `;
+
+exports[`applies for-of binding defaults before nested destructuring 1`] = `
+"for key, _binding, _binding_1 in iterator do
+	if _binding == nil then
+		_binding = { key }
+	end
+	local a = _binding[1]
+	if _binding_1 == nil then
+		_binding_1 = {
+			value = a,
+		}
+	end
+	local b = _binding_1.value
+	print(a, b)
+end
+return nil
+"
+`;
