@@ -11,6 +11,7 @@ import {
 	syncProjectOutputs,
 	validateProjectOutputs,
 } from "Project/functions/getProjectOutputs";
+import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
 import { ProjectOptions } from "Shared/types";
@@ -35,6 +36,7 @@ export class ProjectBuild {
 
 	private states = new Map<string, ProjectBuildState>();
 	private configPaths = new Set<string>();
+	private restoredConfigs = new Map<string, string | undefined>();
 
 	constructor(
 		private readonly tsConfigPath: string,
@@ -143,9 +145,7 @@ export class ProjectBuild {
 				return true;
 			}
 		}
-		return (
-			/^.+\.project\.json$/.test(path.basename(filePath)) && this.isRojoConfigDirectory(path.dirname(filePath))
-		);
+		return isRojoProjectFile(filePath) && this.isRojoConfigDirectory(path.dirname(filePath));
 	}
 
 	public isRojoConfigDirectory(directory: string) {
@@ -191,7 +191,15 @@ export class ProjectBuild {
 		return false;
 	}
 
+	// a failed build can restore the previous copy and trigger its own watcher
+	public isRestoredConfig(file: string) {
+		const key = projectPathKey(file);
+		return this.restoredConfigs.has(key) && this.restoredConfigs.get(key) === ts.sys.readFile(file);
+	}
+
 	public build(changedFiles?: ReadonlyArray<string>, referencesOnly = false): ts.EmitResult {
+		this.restoredConfigs.clear();
+
 		// removed configs must be recognized before refreshing the dependency list
 		const rojoChanged = changedFiles?.some(file => this.isConfigPath(file) || this.isRojoConfigDirectory(file));
 		this.refresh();
@@ -282,35 +290,59 @@ export class ProjectBuild {
 
 		LogService.writeLineIfVerbose(`Building project: ${data.tsConfigPath}`);
 
-		const createProgram = createProgramFactory(data, config.options, config.projectReferences);
-		const builder = createProgram(config.fileNames, config.options, undefined, state.builder);
-		const program = builder.getProgram();
-		const outputs = getProjectOutputs(state.project, this.graph, program, file => this.isConfigPath(file));
+		const outputs = getProjectOutputs(state.project, this.graph);
+		const applyChanges = (version: "before" | "after") => {
+			for (const [file, change] of outputs.rojoChanges) {
+				const contents = change[version];
+				if (contents === undefined) {
+					fs.rmSync(file, { force: true });
+				} else {
+					fs.outputFileSync(file, contents);
+				}
+			}
+			if (outputs.rojoChanges.size > 0) {
+				this.graph.refreshRojoProjects();
+			}
+		};
 
-		state.inputs = new Set(program.getSourceFiles().map(file => projectPathKey(file.fileName)));
+		let committed = false;
+		try {
+			// the resolver reads from disk and the builder includes the resolved configs in source hashes
+			applyChanges("after");
 
-		const sourceFiles = new Set(getChangedSourceFiles(builder));
-		for (const [output, input] of outputs.files) {
-			if (input && !outputs.assets.has(output) && !fs.existsSync(output)) {
-				const source = program.getSourceFile(input);
-				if (source && !source.isDeclarationFile && !ts.isJsonSourceFile(source)) {
-					sourceFiles.add(source);
+			const createProgram = createProgramFactory(data, config.options, config.projectReferences);
+			const builder = createProgram(config.fileNames, config.options, undefined, state.builder);
+			const program = builder.getProgram();
+			outputs.addSourceFiles(program);
+
+			state.inputs = new Set(program.getSourceFiles().map(file => projectPathKey(file.fileName)));
+
+			const sourceFiles = new Set(getChangedSourceFiles(builder));
+			for (const [output, input] of outputs.files) {
+				if (input && !outputs.assets.has(output) && !fs.existsSync(output)) {
+					const source = program.getSourceFile(input);
+					if (source && !source.isDeclarationFile && !ts.isJsonSourceFile(source)) {
+						sourceFiles.add(source);
+					}
+				}
+			}
+
+			// compileFiles checks the rebound plugin output, which can differ from the original TypeScript
+			const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
+			if (!result.emitSkipped) {
+				syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
+				state.builder = builder;
+				committed = true;
+			}
+			return result;
+		} finally {
+			if (!committed && outputs.rojoChanges.size > 0) {
+				applyChanges("before");
+				for (const [file, { before }] of outputs.rojoChanges) {
+					this.restoredConfigs.set(projectPathKey(file), before);
 				}
 			}
 		}
-
-		// compileFiles checks the rebound plugin output, which can differ from the original TypeScript
-		const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
-		if (!result.emitSkipped) {
-			syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
-			if (outputs.rojoChanged) {
-				// consumers must see project files just copied by a dependency
-				this.graph.refreshRojoProjects();
-			}
-			state.builder = builder;
-		}
-
-		return result;
 	}
 
 	public close() {

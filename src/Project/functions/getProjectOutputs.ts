@@ -1,8 +1,10 @@
+import { createHash } from "crypto";
 import fs from "fs-extra";
 import path from "path";
 import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
 import { checkFileName } from "Project/functions/checkFileName";
 import { getIncludeFiles } from "Project/functions/getIncludeFiles";
+import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { transformDeclarationFile } from "Project/functions/transformDeclarationFile";
 import { ProjectError } from "Shared/errors/ProjectError";
 import { assert } from "Shared/util/assert";
@@ -11,8 +13,9 @@ import { isPathDescendantOf } from "Shared/util/isPathDescendantOf";
 import ts from "typescript";
 
 export interface ProjectOutputs {
-	roots: Array<string>;
-	rojoChanged: boolean;
+	rojoChanges: Map<string, { before: string | undefined; after: string | undefined }>;
+	addSourceFiles: (program: ts.Program) => void;
+	clean: () => void;
 	files: Map<string, string | undefined>;
 	assets: Map<string, { input: string; output: string }>;
 }
@@ -81,12 +84,7 @@ export function validateProjectOutputs(graph: ProjectGraph) {
 	}
 }
 
-export function getProjectOutputs(
-	project: ProjectNode,
-	graph: ProjectGraph,
-	program: ts.Program,
-	isConfigPath: (file: string) => boolean,
-): ProjectOutputs {
+export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): ProjectOutputs {
 	const roots = getOutputRoots(project);
 	const files = new Map<string, string | undefined>();
 	const assets = new Map<string, { input: string; output: string }>();
@@ -104,30 +102,32 @@ export function getProjectOutputs(
 		files.set(key, input);
 	};
 
-	// imports can pull sources into the program even when files or exclude omit them
-	const config = {
-		...project.config,
-		fileNames: program
-			.getSourceFiles()
-			.filter(sourceFile => ts.sourceFileMayBeEmitted(sourceFile, program))
-			.map(sourceFile => sourceFile.fileName),
-	};
-	for (const fileName of config.fileNames) {
-		if (fileName.endsWith(".json")) {
-			continue;
-		}
+	const addSourceFiles = (program: ts.Program) => {
+		// imports can pull sources into the program even when files or exclude omit them
+		const config = {
+			...project.config,
+			fileNames: program
+				.getSourceFiles()
+				.filter(sourceFile => ts.sourceFileMayBeEmitted(sourceFile, program))
+				.map(sourceFile => sourceFile.fileName),
+		};
+		for (const fileName of config.fileNames) {
+			if (fileName.endsWith(".json")) {
+				continue;
+			}
 
-		addOutput(translator.getOutputPath(fileName), fileName);
-		if (project.data.projectOptions.writeTransformedFiles && project.config.options.plugins?.length) {
-			addOutput(translator.getOutputTransformedPath(fileName), fileName);
-		}
+			addOutput(translator.getOutputPath(fileName), fileName);
+			if (project.data.projectOptions.writeTransformedFiles && project.config.options.plugins?.length) {
+				addOutput(translator.getOutputTransformedPath(fileName), fileName);
+			}
 
-		for (const output of ts.getOutputFileNames(config, fileName, !ts.sys.useCaseSensitiveFileNames)) {
-			if (output.endsWith(".d.ts") || output.endsWith(".d.ts.map")) {
-				addOutput(output, fileName);
+			for (const output of ts.getOutputFileNames(config, fileName, !ts.sys.useCaseSensitiveFileNames)) {
+				if (output.endsWith(".d.ts") || output.endsWith(".d.ts.map")) {
+					addOutput(output, fileName);
+				}
 			}
 		}
-	}
+	};
 
 	const excluded = [...graph.projects.values()].flatMap(getOutputRoots);
 	excluded.push(...graph.runtimeProjects.map(project => project.data.projectOptions.includePath));
@@ -139,7 +139,25 @@ export function getProjectOutputs(
 			.map(projectPathKey),
 	);
 
-	let rojoChanged = false;
+	const deploymentConfigs = new Set<string>();
+	for (const { data } of graph.projects.values()) {
+		if (data.rojoConfigPath) {
+			deploymentConfigs.add(projectPathKey(data.rojoConfigPath));
+		}
+	}
+
+	// the manifest never supplies paths to delete, only proof that a file is an unchanged copy
+	const manifestName = ".rbxtsc-rojo";
+	const manifest = path.join(translator.outDir, manifestName);
+	const currentCopies = new Array<string>();
+	const rojoChanges: ProjectOutputs["rojoChanges"] = new Map();
+	const fingerprint = (file: string, contents: string) =>
+		createHash("sha256")
+			.update(projectPathKey(path.relative(translator.outDir, file)))
+			.update("\0")
+			.update(contents)
+			.digest("hex");
+
 	const walk = (input: string) => {
 		if (excluded.some(root => isPathDescendantOf(input, root)) || !fs.existsSync(input)) {
 			return;
@@ -155,8 +173,7 @@ export function getProjectOutputs(
 			}
 		} else {
 			// a composite root can include deployment configs beside tsconfig, not just source assets
-			const isDeploymentConfig =
-				path.dirname(input) === project.data.projectPath && /^.+\.project\.json$/.test(path.basename(input));
+			const isDeploymentConfig = path.dirname(input) === project.data.projectPath && isRojoProjectFile(input);
 			if (graph.configPaths.has(input) || buildInfoPaths.has(projectPathKey(input)) || isDeploymentConfig) {
 				return;
 			}
@@ -170,18 +187,33 @@ export function getProjectOutputs(
 
 			const output = translator.getOutputPath(input);
 			addOutput(output, input);
-			// rewriting a watched config would trigger another build, even when its contents are unchanged
-			if (isConfigPath(output)) {
-				if (fs.existsSync(output) && fs.readFileSync(output).equals(fs.readFileSync(input))) {
-					return;
-				}
-				rojoChanged = true;
+			// a copied project can introduce other project files that the previous graph could not see
+			if (!isRojoProjectFile(output) && !deploymentConfigs.has(projectPathKey(output))) {
+				assets.set(projectPathKey(output), { input, output });
+				return;
 			}
-			assets.set(projectPathKey(output), { input, output });
+
+			const after = fs.readFileSync(input, "utf8");
+			try {
+				JSON.parse(after);
+			} catch (error) {
+				throw new ProjectError(`Unable to read Rojo project "${input}": ${String(error)}`);
+			}
+
+			currentCopies.push(fingerprint(output, after));
+			const stat = fs.lstatSync(output, { throwIfNoEntry: false });
+			if (stat && !stat.isFile()) {
+				throw new ProjectError(`Cannot replace "${output}" with a copied Rojo project.`);
+			}
+			const before = stat && fs.readFileSync(output, "utf8");
+			if (before !== after) {
+				rojoChanges.set(output, { before, after });
+			}
 		}
 	};
 
-	for (const root of getRootDirs(project.config.options)) {
+	const sourceRoots = getRootDirs(project.config.options);
+	for (const root of sourceRoots) {
 		walk(root);
 	}
 
@@ -198,15 +230,75 @@ export function getProjectOutputs(
 	if (project.tsBuildInfoPath) {
 		files.set(projectPathKey(project.tsBuildInfoPath), undefined);
 	}
-	for (const node of graph.projects.values()) {
-		for (const configPath of node.data.rojoConfigFiles?.keys() ?? []) {
-			if (!files.has(projectPathKey(configPath))) {
-				files.set(projectPathKey(configPath), undefined);
-			}
+
+	const stat = fs.lstatSync(manifest, { throwIfNoEntry: false });
+	const previous = stat?.isFile() ? fs.readFileSync(manifest, "utf8") : undefined;
+	const previousCopies = new Set(previous?.split("\n"));
+	if (currentCopies.length > 0) {
+		if (
+			(stat && !stat.isFile()) ||
+			files.has(projectPathKey(manifest)) ||
+			sourceRoots.some(root => fs.existsSync(path.join(root, manifestName)))
+		) {
+			throw new ProjectError(`"${manifest}" is reserved for tracking copied Rojo projects.`);
+		}
+		files.set(projectPathKey(manifest), undefined);
+		const current = currentCopies.join("\n");
+		if (current !== previous) {
+			rojoChanges.set(manifest, { before: previous, after: current });
 		}
 	}
 
-	return { roots, files, assets, rojoChanged };
+	// inspect the old outputs before changing mounts, including siblings hidden by a default project
+	const oldFiles = new Array<string>();
+	const directories = new Array<string>();
+	const visit = (directory: string) => {
+		if (!fs.existsSync(directory)) {
+			return;
+		}
+		for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+			if (entry.name === ".git") {
+				continue;
+			}
+			const output = path.join(directory, entry.name);
+			if (entry.isDirectory()) {
+				visit(output);
+				directories.push(output);
+				continue;
+			}
+
+			const key = projectPathKey(output);
+			if (files.has(key) || deploymentConfigs.has(key)) {
+				continue;
+			}
+			if (!isRojoProjectFile(output)) {
+				oldFiles.push(output);
+			} else if (entry.isFile() && previousCopies.size > 0) {
+				const before = fs.readFileSync(output, "utf8");
+				if (previousCopies.has(fingerprint(output, before))) {
+					rojoChanges.set(output, { before, after: undefined });
+				}
+			}
+		}
+	};
+	for (const root of roots) {
+		visit(root);
+	}
+
+	const clean = () => {
+		for (const file of oldFiles) {
+			if (!files.has(projectPathKey(file))) {
+				fs.removeSync(file);
+			}
+		}
+		for (const directory of directories) {
+			if (fs.existsSync(directory) && fs.readdirSync(directory).length === 0) {
+				fs.rmdirSync(directory);
+			}
+		}
+	};
+
+	return { files, assets, rojoChanges, addSourceFiles, clean };
 }
 
 export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: boolean, program: ts.Program) {
@@ -226,29 +318,5 @@ export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: bo
 		fs.copySync(input, output);
 	}
 
-	const clean = (directory: string) => {
-		if (!fs.existsSync(directory)) {
-			return;
-		}
-
-		for (const name of fs.readdirSync(directory)) {
-			if (name === ".git") {
-				continue;
-			}
-
-			const output = path.join(directory, name);
-			if (fs.lstatSync(output).isDirectory()) {
-				clean(output);
-				if (fs.readdirSync(output).length === 0) {
-					fs.rmdirSync(output);
-				}
-			} else if (!outputs.files.has(projectPathKey(output))) {
-				fs.removeSync(output);
-			}
-		}
-	};
-
-	for (const root of outputs.roots) {
-		clean(root);
-	}
+	outputs.clean();
 }
