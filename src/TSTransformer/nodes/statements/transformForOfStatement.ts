@@ -34,31 +34,6 @@ import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import { valueToIdStr } from "TSTransformer/util/valueToIdStr";
 import ts from "typescript";
 
-type LoopBuilder = (
-	state: TransformState,
-	statements: luau.List<luau.Statement>,
-	initializer: ts.ForInitializer,
-	exp: luau.Expression,
-) => luau.List<luau.Statement>;
-
-function makeForLoopBuilder(
-	callback: (
-		state: TransformState,
-		initializer: ts.ForInitializer,
-		exp: luau.Expression,
-		ids: luau.List<luau.AnyIdentifier>,
-		initializers: luau.List<luau.Statement>,
-	) => luau.Expression,
-): LoopBuilder {
-	return (state, statements, name, exp) => {
-		const ids = luau.list.make<luau.AnyIdentifier>();
-		const initializers = luau.list.make<luau.Statement>();
-		const expression = callback(state, name, exp, ids, initializers);
-		luau.list.unshiftList(statements, initializers);
-		return luau.list.make(luau.create(luau.SyntaxKind.ForStatement, { ids, expression, statements }));
-	};
-}
-
 function transformForInitializerExpression(
 	state: TransformState,
 	initializer: ts.Expression,
@@ -100,310 +75,117 @@ function transformForInitializer(
 	return valueId;
 }
 
-const buildArrayLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, luau.tempId());
-	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
-	return exp;
-});
-
-const buildSetLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
-	return exp;
-});
-
-function transformInLineArrayBindingPattern(
+function tryInlinePattern(
 	state: TransformState,
-	pattern: ts.ArrayBindingPattern,
-	ids: luau.List<luau.AnyIdentifier>,
+	initializer: ts.ForInitializer,
 	initializers: luau.List<luau.Statement>,
 ) {
-	for (const element of pattern.elements) {
+	const pattern = ts.isVariableDeclarationList(initializer) ? initializer.declarations[0].name : initializer;
+	if (
+		!(ts.isArrayBindingPattern(pattern) || ts.isArrayLiteralExpression(pattern)) ||
+		arrayLikeExpressionContainsSpread(pattern)
+	) {
+		return undefined;
+	}
+
+	const ids = luau.list.make<luau.AnyIdentifier>();
+	const bindings = new Prereqs();
+	for (let element of pattern.elements) {
 		if (ts.isOmittedExpression(element)) {
 			luau.list.push(ids, luau.tempId());
-		} else {
-			const id = transformBindingName(state, element.name, initializers);
+		} else if (ts.isBindingElement(element)) {
+			const id = transformBindingName(state, element.name, bindings.statements);
 			if (element.initializer) {
-				luau.list.push(initializers, transformInitializer(state, id, element.initializer));
+				bindings.push(transformInitializer(state, id, element.initializer));
 			}
 			luau.list.push(ids, id);
-		}
-	}
-}
-
-function transformInLineArrayAssignmentPattern(
-	state: TransformState,
-	assignmentPattern: ts.ArrayLiteralExpression,
-	ids: luau.List<luau.AnyIdentifier>,
-	initializers: luau.List<luau.Statement>,
-) {
-	const bindingPrereqs = new Prereqs();
-	for (let element of assignmentPattern.elements) {
-		if (ts.isOmittedExpression(element)) {
-			luau.list.push(ids, luau.tempId());
 		} else {
-			let initializer: ts.Expression | undefined;
+			let fallback: ts.Expression | undefined;
 			if (ts.isBinaryExpression(element)) {
-				initializer = skipDownwards(element.right);
+				fallback = skipDownwards(element.right);
 				element = skipDownwards(element.left);
 			}
 
-			const valueId = luau.tempId("binding");
+			const value = luau.tempId("binding");
 			if (
 				ts.isIdentifier(element) ||
 				ts.isElementAccessExpression(element) ||
 				ts.isPropertyAccessExpression(element)
 			) {
-				const id = transformWritableExpression(state, bindingPrereqs, element, initializer !== undefined);
-				bindingPrereqs.push(
-					luau.create(luau.SyntaxKind.Assignment, {
-						left: id,
-						operator: "=",
-						right: valueId,
-					}),
-				);
-				if (initializer) {
-					bindingPrereqs.push(transformInitializer(state, id, initializer));
+				const left = transformWritableExpression(state, bindings, element, fallback !== undefined);
+				bindings.push(luau.create(luau.SyntaxKind.Assignment, { left, operator: "=", right: value }));
+				if (fallback) {
+					bindings.push(transformInitializer(state, left, fallback));
 				}
-			} else if (ts.isArrayLiteralExpression(element)) {
-				if (initializer) {
-					bindingPrereqs.push(transformInitializer(state, valueId, initializer));
-				}
-				transformArrayAssignmentPattern(state, bindingPrereqs, element, valueId);
 			} else {
-				assert(ts.isObjectLiteralExpression(element), "Expected object assignment pattern");
-				if (initializer) {
-					bindingPrereqs.push(transformInitializer(state, valueId, initializer));
+				if (fallback) {
+					bindings.push(transformInitializer(state, value, fallback));
 				}
-				transformObjectAssignmentPattern(state, bindingPrereqs, element, valueId);
+				if (ts.isArrayLiteralExpression(element)) {
+					transformArrayAssignmentPattern(state, bindings, element, value);
+				} else {
+					assert(ts.isObjectLiteralExpression(element), "Expected object assignment pattern");
+					transformObjectAssignmentPattern(state, bindings, element, value);
+				}
 			}
-
-			luau.list.push(ids, valueId);
+			luau.list.push(ids, value);
 		}
 	}
-	luau.list.pushList(initializers, bindingPrereqs.statements);
+	luau.list.pushList(initializers, bindings.statements);
+	return ids;
 }
 
-const buildMapLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	// TEST
-	if (ts.isVariableDeclarationList(initializer)) {
-		const name = initializer.declarations[0].name;
-		if (ts.isArrayBindingPattern(name) && !arrayLikeExpressionContainsSpread(name)) {
-			transformInLineArrayBindingPattern(state, name, ids, initializers);
-			return exp;
-		}
-	} else if (ts.isArrayLiteralExpression(initializer) && !arrayLikeExpressionContainsSpread(initializer)) {
-		transformInLineArrayAssignmentPattern(state, initializer, ids, initializers);
-		return exp;
+function getFixedTupleIds(state: TransformState, type: ts.Type) {
+	// an alias may hide the LuaTuple type arguments and a bounded generic may have no fixed width
+	const result = type.getCallSignatures()[0].getReturnType();
+	const tuple =
+		result.isIntersection() &&
+		result.types.find((part): part is ts.TupleTypeReference => state.typeChecker.isTupleType(part))?.target;
+	if (!tuple || tuple.combinedFlags & ts.ElementFlags.Variable) {
+		return undefined;
 	}
 
-	const keyId = luau.tempId("k");
-	const valueId = luau.tempId("v");
-	luau.list.push(ids, keyId);
-	luau.list.push(ids, valueId);
+	const labels = tuple.labeledElementDeclarations;
+	assert(labels);
+	return tuple.elementFlags.map((_, i) => {
+		const label = labels[i];
+		const name =
+			label && ts.isIdentifier(label.name) && luau.isValidIdentifier(label.name.text)
+				? label.name.text
+				: "element";
+		return luau.tempId(name);
+	});
+}
 
-	if (ts.isVariableDeclarationList(initializer)) {
-		const bindingList = luau.list.make<luau.Statement>();
-		luau.list.push(
-			initializers,
-			luau.create(luau.SyntaxKind.VariableDeclaration, {
-				left: transformForInitializer(state, initializer, bindingList),
-				right: luau.array([keyId, valueId]),
-			}),
-		);
-		luau.list.pushList(initializers, bindingList);
-	} else {
-		transformForInitializerExpression(state, initializer, initializers, luau.array([keyId, valueId]));
-	}
+function breakIf(condition: luau.Expression) {
+	return luau.create(luau.SyntaxKind.IfStatement, {
+		condition,
+		statements: luau.list.make(luau.create(luau.SyntaxKind.BreakStatement, {})),
+		elseBody: luau.list.make(),
+	});
+}
 
-	return exp;
-});
-
-const buildStringLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
-	return luau.call(luau.globals.string.gmatch, [exp, luau.globals.utf8.charpattern]);
-});
-
-const buildIterableFunctionLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	luau.list.push(ids, transformForInitializer(state, initializer, initializers));
-	return exp;
-});
-
-function makeIterableFunctionLuaTupleShorthand(
+function transformTupleWhileLoop(
 	state: TransformState,
-	array: ts.ArrayBindingPattern | ts.ArrayLiteralExpression,
-	statements: luau.List<luau.Statement>,
+	prereqs: Prereqs,
+	initializer: ts.ForInitializer,
 	expression: luau.Expression,
+	statements: luau.List<luau.Statement>,
 ) {
-	const ids = luau.list.make<luau.AnyIdentifier>();
-	const initializers = luau.list.make<luau.Statement>();
-	if (ts.isArrayBindingPattern(array)) {
-		transformInLineArrayBindingPattern(state, array, ids, initializers);
-	} else {
-		transformInLineArrayAssignmentPattern(state, array, ids, initializers);
-	}
-	luau.list.unshiftList(statements, initializers);
-	return luau.list.make(luau.create(luau.SyntaxKind.ForStatement, { ids, expression, statements }));
-}
+	const iterator = prereqs.pushToVar(expression, valueToIdStr(expression) || "iterFunc");
+	const bindings = luau.list.make<luau.Statement>();
+	const value = transformForInitializer(state, initializer, bindings);
+	const first = luau.create(luau.SyntaxKind.ComputedIndexExpression, { expression: value, index: luau.number(1) });
 
-const buildIterableFunctionLuaTupleLoop: (type: ts.Type) => LoopBuilder =
-	type => (state, statements, initializer, exp) => {
-		if (ts.isVariableDeclarationList(initializer)) {
-			// for (const [a, b] of iter())
-			const name = initializer.declarations[0].name;
-			if (ts.isArrayBindingPattern(name) && !arrayLikeExpressionContainsSpread(name)) {
-				return makeIterableFunctionLuaTupleShorthand(state, name, statements, exp);
-			}
-		} else if (ts.isArrayLiteralExpression(initializer) && !arrayLikeExpressionContainsSpread(initializer)) {
-			// for ([a, b] of iter())
-			return makeIterableFunctionLuaTupleShorthand(state, initializer, statements, exp);
-		}
-
-		const iteratorReturnIds = new Array<luau.TemporaryIdentifier>();
-
-		// an alias may hide the LuaTuple type arguments and a bounded generic may have no fixed width
-		const result = type.getCallSignatures()[0].getReturnType();
-		const tupleType =
-			result.isIntersection() &&
-			result.types.find((part): part is ts.TupleTypeReference => state.typeChecker.isTupleType(part))?.target;
-
-		// a fixed-width tuple can use the native for-in loop
-		if (
-			ts.isVariableDeclarationList(initializer) &&
-			tupleType &&
-			!(tupleType.combinedFlags & ts.ElementFlags.Variable)
-		) {
-			assert(tupleType.labeledElementDeclarations);
-			for (let i = 0; i < tupleType.elementFlags.length; i++) {
-				let name = "element";
-				const label = tupleType.labeledElementDeclarations[i];
-				if (label && ts.isIdentifier(label.name) && luau.isValidIdentifier(label.name.text)) {
-					name = label.name.text;
-				}
-				iteratorReturnIds.push(luau.tempId(name));
-			}
-		} else {
-			const prereqs = new Prereqs();
-			const iterFuncId = prereqs.pushToVar(exp, valueToIdStr(exp) || "iterFunc");
-			const loopStatements = luau.list.make<luau.Statement>();
-
-			const initializerStatements = luau.list.make<luau.Statement>();
-			const valueId = transformForInitializer(state, initializer, initializerStatements);
-
-			luau.list.push(
-				loopStatements,
-				luau.create(luau.SyntaxKind.VariableDeclaration, {
-					left: valueId,
-					right: luau.array([luau.call(iterFuncId)]),
-				}),
-			);
-
-			luau.list.push(
-				loopStatements,
-				luau.create(luau.SyntaxKind.IfStatement, {
-					// Luau stops an iterator when its first return is nil, regardless of later returns
-					condition: luau.binary(
-						luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-							expression: valueId,
-							index: luau.number(1),
-						}),
-						"==",
-						luau.nil(),
-					),
-					statements: luau.list.make(luau.create(luau.SyntaxKind.BreakStatement, {})),
-					elseBody: luau.list.make(),
-				}),
-			);
-
-			luau.list.pushList(loopStatements, initializerStatements);
-
-			luau.list.pushList(loopStatements, statements);
-
-			prereqs.push(
-				luau.create(luau.SyntaxKind.WhileStatement, {
-					condition: luau.bool(true),
-					statements: loopStatements,
-				}),
-			);
-			return prereqs.statements;
-		}
-
-		const bindingInitializers = luau.list.make<luau.Statement>();
-		const tupleId = transformForInitializer(state, initializer, bindingInitializers);
-		luau.list.unshiftList(statements, bindingInitializers);
-
-		const builder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-			for (const id of iteratorReturnIds) {
-				luau.list.push(ids, id);
-			}
-
-			luau.list.push(
-				initializers,
-				luau.create(luau.SyntaxKind.VariableDeclaration, {
-					left: tupleId,
-					right: luau.array(iteratorReturnIds),
-				}),
-			);
-			return exp;
-		});
-
-		return builder(state, statements, initializer, exp);
-	};
-
-const buildGeneratorLoop: LoopBuilder = makeForLoopBuilder((state, initializer, exp, ids, initializers) => {
-	const loopId = luau.tempId("result");
-	luau.list.push(ids, loopId);
-
-	luau.list.push(
-		initializers,
-		luau.create(luau.SyntaxKind.IfStatement, {
-			condition: luau.property(loopId, "done"),
-			statements: luau.list.make(luau.create(luau.SyntaxKind.BreakStatement, {})),
-			elseBody: luau.list.make(),
-		}),
+	// a nil first return stops iteration before the assignment target or defaults run
+	const body = luau.list.make<luau.Statement>(
+		luau.create(luau.SyntaxKind.VariableDeclaration, { left: value, right: luau.array([luau.call(iterator)]) }),
+		breakIf(luau.binary(first, "==", luau.nil())),
 	);
-
-	if (ts.isVariableDeclarationList(initializer)) {
-		const bindingList = luau.list.make<luau.Statement>();
-		luau.list.push(
-			initializers,
-			luau.create(luau.SyntaxKind.VariableDeclaration, {
-				left: transformForInitializer(state, initializer, bindingList),
-				right: luau.property(loopId, "value"),
-			}),
-		);
-		luau.list.pushList(initializers, bindingList);
-	} else {
-		transformForInitializerExpression(state, initializer, initializers, luau.property(loopId, "value"));
-	}
-
-	return luau.property(convertToIndexableExpression(exp), "next");
-});
-
-function getLoopBuilder(state: TransformState, node: ts.Node, type: ts.Type): LoopBuilder {
-	if (isDefinitelyType(type, isArrayType(state))) {
-		return buildArrayLoop;
-	} else if (isDefinitelyType(type, isSetType(state))) {
-		return buildSetLoop;
-	} else if (isDefinitelyType(type, isMapType(state)) || isDefinitelyType(type, isSharedTableType(state))) {
-		return buildMapLoop;
-	} else if (isDefinitelyType(type, isStringType)) {
-		return buildStringLoop;
-	} else if (isDefinitelyType(type, isIterableFunctionLuaTupleType(state))) {
-		return buildIterableFunctionLuaTupleLoop(type);
-	} else if (isDefinitelyType(type, isIterableFunctionType(state))) {
-		return buildIterableFunctionLoop;
-	} else if (isDefinitelyType(type, isGeneratorType(state))) {
-		return buildGeneratorLoop;
-	} else if (isDefinitelyType(type, isIterableType(state))) {
-		DiagnosticService.addDiagnostic(errors.noIterableIteration(node));
-		return () => luau.list.make();
-	} else if (type.isUnion()) {
-		DiagnosticService.addDiagnostic(errors.noMacroUnion(node));
-		return () => luau.list.make();
-	} else {
-		DiagnosticService.addDiagnostic(errors.noUnsupportedIteration(node));
-		return () => luau.list.make();
-	}
+	luau.list.pushList(body, bindings);
+	luau.list.pushList(body, statements);
+	prereqs.push(luau.create(luau.SyntaxKind.WhileStatement, { condition: luau.bool(true), statements: body }));
+	return prereqs.statements;
 }
 
 function findRangeMacro(state: TransformState, node: ts.ForOfStatement): ts.CallExpression | undefined {
@@ -460,8 +242,9 @@ export function transformForOfStatement(state: TransformState, node: ts.ForOfSta
 		DiagnosticService.addDiagnostic(errors.noAwaitForOf(node));
 	}
 
-	if (ts.isVariableDeclarationList(node.initializer)) {
-		const name = node.initializer.declarations[0].name;
+	const { initializer } = node;
+	if (ts.isVariableDeclarationList(initializer)) {
+		const name = initializer.declarations[0].name;
 		if (ts.isIdentifier(name)) {
 			validateIdentifier(name);
 		}
@@ -472,14 +255,74 @@ export function transformForOfStatement(state: TransformState, node: ts.ForOfSta
 		return transformForOfRangeMacro(state, node, rangeMacroCall);
 	}
 
-	const expPrereqs = new Prereqs();
-	const exp = transformExpression(state, expPrereqs, node.expression);
-
-	const expType = state.getType(node.expression);
+	const prereqs = new Prereqs();
+	let expression = transformExpression(state, prereqs, node.expression);
+	const type = state.getType(node.expression);
 	const statements = transformStatementList(state, node.statement, getStatements(node.statement));
+	const initializers = luau.list.make<luau.Statement>();
 
-	const loopBuilder = getLoopBuilder(state, node.expression, expType);
-	const loopStatements = loopBuilder(state, statements, node.initializer, exp);
-	expPrereqs.pushList(loopStatements);
-	return expPrereqs.statements;
+	// a derived value must be available before any nested bindings read it
+	function bindValue(value: luau.Expression) {
+		if (ts.isVariableDeclarationList(initializer)) {
+			const bindings = luau.list.make<luau.Statement>();
+			const left = transformBindingName(state, initializer.declarations[0].name, bindings);
+			luau.list.push(initializers, luau.create(luau.SyntaxKind.VariableDeclaration, { left, right: value }));
+			luau.list.pushList(initializers, bindings);
+		} else {
+			transformForInitializerExpression(state, initializer, initializers, value);
+		}
+	}
+
+	function bindTuple(elements: Array<luau.TemporaryIdentifier>) {
+		bindValue(luau.array(elements));
+		return luau.list.make(...elements);
+	}
+
+	function bindSingle() {
+		return transformForInitializer(state, initializer, initializers);
+	}
+
+	let ids: luau.List<luau.AnyIdentifier>;
+	if (isDefinitelyType(type, isArrayType(state))) {
+		ids = luau.list.make(luau.tempId(), bindSingle());
+	} else if (isDefinitelyType(type, isSetType(state))) {
+		ids = luau.list.make(bindSingle());
+	} else if (isDefinitelyType(type, isMapType(state)) || isDefinitelyType(type, isSharedTableType(state))) {
+		ids = tryInlinePattern(state, initializer, initializers) ?? bindTuple([luau.tempId("k"), luau.tempId("v")]);
+	} else if (isDefinitelyType(type, isStringType)) {
+		ids = luau.list.make(bindSingle());
+		expression = luau.call(luau.globals.string.gmatch, [expression, luau.globals.utf8.charpattern]);
+	} else if (isDefinitelyType(type, isIterableFunctionLuaTupleType(state))) {
+		const inline = tryInlinePattern(state, initializer, initializers);
+		if (inline) {
+			ids = inline;
+		} else {
+			const elements = ts.isVariableDeclarationList(initializer) && getFixedTupleIds(state, type);
+			if (!elements) {
+				return transformTupleWhileLoop(state, prereqs, initializer, expression, statements);
+			}
+			ids = bindTuple(elements);
+		}
+	} else if (isDefinitelyType(type, isIterableFunctionType(state))) {
+		ids = luau.list.make(bindSingle());
+	} else if (isDefinitelyType(type, isGeneratorType(state))) {
+		const result = luau.tempId("result");
+		ids = luau.list.make(result);
+		expression = luau.property(convertToIndexableExpression(expression), "next");
+		luau.list.push(initializers, breakIf(luau.property(result, "done")));
+		bindValue(luau.property(result, "value"));
+	} else {
+		if (isDefinitelyType(type, isIterableType(state))) {
+			DiagnosticService.addDiagnostic(errors.noIterableIteration(node.expression));
+		} else if (type.isUnion()) {
+			DiagnosticService.addDiagnostic(errors.noMacroUnion(node.expression));
+		} else {
+			DiagnosticService.addDiagnostic(errors.noUnsupportedIteration(node.expression));
+		}
+		return prereqs.statements;
+	}
+
+	luau.list.unshiftList(statements, initializers);
+	prereqs.push(luau.create(luau.SyntaxKind.ForStatement, { ids, expression, statements }));
+	return prereqs.statements;
 }
