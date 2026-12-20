@@ -202,9 +202,10 @@ export function hasSingleValueDeclaration(
 			receiverType ?? (ts.isAccessExpression(callee) ? state.getType(callee.expression) : undefined)
 		)?.getNonNullableType();
 		if (receiver && ts.getObjectFlags(receiver) & ts.ObjectFlags.Reference) {
-			return getMemberType(state, (receiver as ts.TypeReference).target, callee)
-				?.getNonNullableType()
-				.getCallSignatures()
+			const member = getMemberType(state, (receiver as ts.TypeReference).target, callee)?.getNonNullableType();
+			return member
+				?.getCallSignatures()
+				.concat(member.getConstructSignatures())
 				.some(s => s.declaration === declaration && s.getReturnType().flags & ts.TypeFlags.IndexedAccess);
 		}
 	}
@@ -401,7 +402,7 @@ export function validateTupleDeclaration(state: TransformState, node: ts.Functio
 	}
 }
 
-type TupleCall = ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression;
+export type TupleCall = ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression;
 
 export function validateTupleSignature(
 	state: TransformState,

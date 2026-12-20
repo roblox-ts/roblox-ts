@@ -58,6 +58,23 @@ return nil
 "
 `;
 
+exports[`captures stored constructor results and uses multiple returns directly 1`] = `
+"local function forward()
+	return C.new(25)
+end
+local a, b = C.new(25)
+a, b = C.new(35)
+local second = (select(2, C.new(45)))
+local stored = { C.new(55) }
+print(C.new(65))
+a, b = box.read.new()
+local _binding = Row.new(75)
+local x = _binding[1]
+local y = _binding[2]
+return nil
+"
+`;
+
 exports[`checks the constructor independently of a method call signature 1`] = `
 "local C = both
 C.new()

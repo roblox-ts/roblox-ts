@@ -27,6 +27,28 @@ export = () => {
 		expect([1].reduce<Row>(() => toRow(), row)[1]).to.equal(8);
 	});
 
+	it("should preserve multiple returns from constructors", () => {
+		const C = { new: (n: number): Pair => $tuple(n / 10, n) } as unknown as new (n: number) => Pair;
+		function forward(): Pair {
+			return new C(25);
+		}
+
+		let [a, b] = new C(25);
+		expect(a).to.equal(2.5);
+		expect(b).to.equal(25);
+
+		[a, b] = new C(35);
+		expect(a).to.equal(3.5);
+		expect(b).to.equal(35);
+
+		const stored = new C(45);
+		expect(stored[0]).to.equal(4.5);
+		expect(stored[1]).to.equal(45);
+		expect(new C(55)[1]).to.equal(55);
+		expect(select("#", ...new C(65))).to.equal(2);
+		expect(select("#", ...forward())).to.equal(2);
+	});
+
 	it("should allow an optional generic constructor specialized with a stored tuple", () => {
 		class Box<T> {
 			constructor(private value: T) {}
