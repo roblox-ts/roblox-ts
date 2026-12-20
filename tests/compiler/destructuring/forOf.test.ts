@@ -38,3 +38,21 @@ it("declares only forward references before for-of binding defaults", () => {
 
 	expect(output).toMatchSnapshot();
 });
+
+it("keeps wrapped for-of assignment targets equivalent to plain targets", () => {
+	const project = createTestProject();
+	function compile(targets: string) {
+		return project.compileSource(`
+			declare const map: Map<number, number>;
+			declare const values: number[];
+			let key = 0;
+			let i = 0;
+			for ([${targets}] of map) { print(key); }
+		`);
+	}
+
+	const plain = compile("key, values[i++]");
+	expect(compile("(key), (values[i++])")).toBe(plain);
+	expect(compile("key as number, values[i++]!")).toBe(plain);
+	expect(plain).toMatchSnapshot();
+});

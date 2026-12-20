@@ -101,6 +101,7 @@ function tryInlinePattern(
 		} else {
 			const value = luau.tempId("binding");
 			const valuePrereqs = new Prereqs();
+			element = skipDownwards(element);
 			if (ts.isBinaryExpression(element)) {
 				valuePrereqs.push(transformInitializer(state, value, skipDownwards(element.right)));
 				element = skipDownwards(element.left);
