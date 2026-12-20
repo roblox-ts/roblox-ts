@@ -8,12 +8,13 @@ import { getChangedSourceFiles } from "Project/functions/getChangedSourceFiles";
 import {
 	getOutputRoots,
 	getProjectOutputs,
+	ProjectOutputs,
 	syncProjectOutputs,
 	validateProjectOutputs,
 } from "Project/functions/getProjectOutputs";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
-import { ProjectOptions } from "Shared/types";
+import { ProjectData, ProjectOptions } from "Shared/types";
 import { assert } from "Shared/util/assert";
 import { getRootDirs } from "Shared/util/getRootDirs";
 import { hasErrors } from "Shared/util/hasErrors";
@@ -282,10 +283,32 @@ export class ProjectBuild {
 
 		LogService.writeLineIfVerbose(`Building project: ${data.tsConfigPath}`);
 
-		const createProgram = createProgramFactory(data, config.options, config.projectReferences);
-		const builder = createProgram(config.fileNames, config.options, undefined, state.builder);
-		const program = builder.getProgram();
-		const outputs = getProjectOutputs(state.project, this.graph, program);
+		let builder = createProgramFactory(data, config.options, config.projectReferences)(
+			config.fileNames,
+			config.options,
+			undefined,
+			state.builder,
+		);
+		let program = builder.getProgram();
+		let outputs = getProjectOutputs(state.project, this.graph, program);
+
+		// copied Rojo configs change the tree that maps this project's outputs, so apply them before compiling
+		const previousRojoConfigs = this.copyChangedRojoConfigs(outputs, data);
+		if (previousRojoConfigs) {
+			try {
+				this.graph.refreshRojoProjects();
+			} catch (error) {
+				this.restoreRojoConfigs(previousRojoConfigs);
+				throw error;
+			}
+			builder = createProgramFactory(
+				data,
+				config.options,
+				config.projectReferences,
+			)(config.fileNames, config.options);
+			program = builder.getProgram();
+			outputs = getProjectOutputs(state.project, this.graph, program);
+		}
 
 		state.inputs = new Set(program.getSourceFiles().map(file => projectPathKey(file.fileName)));
 
@@ -300,23 +323,47 @@ export class ProjectBuild {
 		}
 
 		// compileFiles checks the rebound plugin output, which can differ from the original TypeScript
-		const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
+		let result: ts.EmitResult;
+		try {
+			result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
+			if (result.emitSkipped && previousRojoConfigs) {
+				this.restoreRojoConfigs(previousRojoConfigs);
+			}
+		} catch (error) {
+			if (previousRojoConfigs) {
+				this.restoreRojoConfigs(previousRojoConfigs);
+			}
+			throw error;
+		}
 		if (!result.emitSkipped) {
 			syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
-			if (
-				[...outputs.assets.values()].some(
-					({ output, input }) =>
-						this.isConfigPath(output) &&
-						data.rojoConfigFiles?.get(output) !== fs.readFileSync(input, "utf8"),
-				)
-			) {
-				// consumers must see project files just copied by a dependency
-				this.graph.refreshRojoProjects();
-			}
 			state.builder = builder;
 		}
 
 		return result;
+	}
+
+	private copyChangedRojoConfigs(outputs: ProjectOutputs, data: ProjectData) {
+		const previous = new Map<string, Buffer | undefined>();
+		for (const { input, output } of outputs.assets.values()) {
+			if (!this.isConfigPath(output) || data.rojoConfigFiles?.get(output) === fs.readFileSync(input, "utf8")) {
+				continue;
+			}
+			previous.set(output, fs.existsSync(output) ? fs.readFileSync(output) : undefined);
+			fs.copySync(input, output);
+		}
+		return previous.size > 0 ? previous : undefined;
+	}
+
+	private restoreRojoConfigs(previous: Map<string, Buffer | undefined>) {
+		for (const [output, contents] of previous) {
+			if (contents === undefined) {
+				fs.removeSync(output);
+			} else {
+				fs.writeFileSync(output, contents);
+			}
+		}
+		this.graph.refreshRojoProjects();
 	}
 
 	public close() {
