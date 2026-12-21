@@ -14,6 +14,7 @@ import { transformStatementList } from "TSTransformer/nodes/transformStatementLi
 import { transformWritableExpression } from "TSTransformer/nodes/transformWritable";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
+import { createHoistDeclaration } from "TSTransformer/util/createHoistDeclaration";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { getLiteralNumberValue } from "TSTransformer/util/getLiteralNumberValue";
 import { getStatements } from "TSTransformer/util/getStatements";
@@ -144,6 +145,17 @@ function breakIf(condition: luau.Expression) {
 	});
 }
 
+function prependBindingHoists(
+	state: TransformState,
+	initializer: ts.ForInitializer,
+	bindings: luau.List<luau.Statement>,
+) {
+	const hoists = createHoistDeclaration(state, initializer);
+	if (hoists) {
+		luau.list.unshift(bindings, hoists);
+	}
+}
+
 function transformTupleWhileLoop(
 	state: TransformState,
 	prereqs: Prereqs,
@@ -161,6 +173,7 @@ function transformTupleWhileLoop(
 		luau.create(luau.SyntaxKind.VariableDeclaration, { left: value, right: luau.array([luau.call(iterator)]) }),
 		breakIf(luau.binary(first, "==", luau.nil())),
 	);
+	prependBindingHoists(state, initializer, bindings);
 	luau.list.pushList(body, bindings);
 	luau.list.pushList(body, statements);
 	prereqs.push(luau.create(luau.SyntaxKind.WhileStatement, { condition: luau.bool(true), statements: body }));
@@ -301,6 +314,7 @@ export function transformForOfStatement(state: TransformState, node: ts.ForOfSta
 		return prereqs.statements;
 	}
 
+	prependBindingHoists(state, initializer, initializers);
 	luau.list.unshiftList(statements, initializers);
 	prereqs.push(luau.create(luau.SyntaxKind.ForStatement, { ids, expression, statements }));
 	return prereqs.statements;

@@ -24,3 +24,17 @@ it("applies for-of binding defaults before nested destructuring", () => {
 
 	expect(output).toMatchSnapshot();
 });
+
+it("declares only forward references before for-of binding defaults", () => {
+	const output = createTestProject().compileSource(`
+		declare const iterator: IterableFunction<LuaTuple<[number, (() => number)?, number[]?]>>;
+		for (const [key, read = (): number => value, [value] = [key]] of iterator) {
+			print(read());
+		}
+		for (const [key, read = (): number => key, [value] = [read()]] of iterator) {
+			print(value);
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});

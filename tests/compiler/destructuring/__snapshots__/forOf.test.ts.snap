@@ -38,3 +38,33 @@ end
 return nil
 "
 `;
+
+exports[`declares only forward references before for-of binding defaults 1`] = `
+"for key, read, _binding in iterator do
+	local value
+	if read == nil then
+		read = function()
+			return value
+		end
+	end
+	if _binding == nil then
+		_binding = { key }
+	end
+	value = _binding[1]
+	print(read())
+end
+for key, read, _binding in iterator do
+	if read == nil then
+		read = function()
+			return key
+		end
+	end
+	if _binding == nil then
+		_binding = { read() }
+	end
+	local value = _binding[1]
+	print(value)
+end
+return nil
+"
+`;

@@ -469,6 +469,24 @@ export = () => {
 		expect(defaults).to.equal(2);
 	});
 
+	it("should capture nested bindings in a fresh local for each iteration", () => {
+		let calls = 0;
+		const iterator = (() => {
+			if (++calls <= 2) {
+				return $tuple(calls, undefined);
+			}
+			return $tuple();
+		}) as IterableFunction<LuaTuple<[number, { value: number; read: () => number }?]>>;
+
+		const reads = new Array<() => number>();
+		for (const [key, { value, read } = { value: key, read: (): number => value }] of iterator) {
+			reads.push(read);
+		}
+
+		expect(reads[0]()).to.equal(1);
+		expect(reads[1]()).to.equal(2);
+	});
+
 	it("should read the previous value in a for-of assignment default", () => {
 		let value: string | number = "old";
 		for ([, value = `${value}!`] of string.gmatch("a", "(.)")) {}

@@ -74,12 +74,15 @@ function checkIdentifierHoist(state: TransformState, node: ts.Identifier, symbol
 	}
 
 	const declarationStatement = getAncestor(declaration, ts.isStatement);
-	if (
-		!declarationStatement ||
-		ts.isForStatement(declarationStatement) ||
-		ts.isForOfStatement(declarationStatement) ||
-		ts.isTryStatement(declarationStatement)
-	) {
+	if (!declarationStatement || ts.isForStatement(declarationStatement) || ts.isTryStatement(declarationStatement)) {
+		return;
+	}
+
+	if (ts.isForOfStatement(declarationStatement)) {
+		// a default can create a closure over a binding that has not been initialized yet
+		if (isAncestorOf(declarationStatement.initializer, node)) {
+			state.isHoisted.set(symbol, true);
+		}
 		return;
 	}
 

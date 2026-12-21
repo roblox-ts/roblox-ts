@@ -115,7 +115,10 @@ export class TransformState {
 		);
 	}
 
-	public readonly hoistsByStatement = new Map<ts.Statement | ts.CaseClause, Array<ts.Identifier>>();
+	public readonly hoistsByStatement = new Map<
+		ts.Statement | ts.CaseClause | ts.ForInitializer,
+		Array<ts.Identifier>
+	>();
 	public readonly isHoisted = new Map<ts.Symbol, boolean>();
 
 	private getTypeCache = new Map<ts.Node, ts.Type>();
