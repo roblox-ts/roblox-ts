@@ -62,34 +62,29 @@ const STRING_CALLBACKS: MacroList<PropertyCallMacro> = {
 	upper: makeStringCallback(luau.globals.string.upper),
 };
 
-function makeEveryOrSomeMethod(
-	callbackArgsListMaker: (
-		keyId: luau.TemporaryIdentifier,
-		valueId: luau.TemporaryIdentifier,
-		expression: luau.Expression,
-	) => Array<luau.Expression>,
-	initialState: boolean,
-): PropertyCallMacro {
+function makeArrayPredicateMethod(method: "every" | "some"): PropertyCallMacro {
+	const isEvery = method === "every";
+
 	return (state, prereqs, node, expression, args) => {
-		const resultId = prereqs.pushToVar(luau.bool(initialState), "result");
+		const resultId = prereqs.pushToVar(luau.bool(isEvery), "result");
 		const callbackId = convertToIndexableExpression(args[0]);
 
 		const keyId = luau.tempId("k");
 		const valueId = luau.tempId("v");
 
-		const callCallback = luau.call(callbackId, callbackArgsListMaker(keyId, valueId, expression));
+		const callCallback = luau.call(callbackId, [valueId, offset(keyId, -1), expression]);
 		prereqs.push(
 			luau.create(luau.SyntaxKind.ForStatement, {
 				ids: luau.list.make(keyId, valueId),
 				expression,
 				statements: luau.list.make(
 					luau.create(luau.SyntaxKind.IfStatement, {
-						condition: initialState ? luau.unary("not", callCallback) : callCallback,
+						condition: isEvery ? luau.unary("not", callCallback) : callCallback,
 						statements: luau.list.make<luau.Statement>(
 							luau.create(luau.SyntaxKind.Assignment, {
 								left: resultId,
 								operator: "=",
-								right: luau.bool(!initialState),
+								right: luau.bool(!isEvery),
 							}),
 							luau.create(luau.SyntaxKind.BreakStatement, {}),
 						),
@@ -101,26 +96,6 @@ function makeEveryOrSomeMethod(
 
 		return resultId;
 	};
-}
-
-function makeEveryMethod(
-	callbackArgsListMaker: (
-		keyId: luau.TemporaryIdentifier,
-		valueId: luau.TemporaryIdentifier,
-		expression: luau.Expression,
-	) => Array<luau.Expression>,
-): PropertyCallMacro {
-	return makeEveryOrSomeMethod(callbackArgsListMaker, true);
-}
-
-function makeSomeMethod(
-	callbackArgsListMaker: (
-		keyId: luau.TemporaryIdentifier,
-		valueId: luau.TemporaryIdentifier,
-		expression: luau.Expression,
-	) => Array<luau.Expression>,
-): PropertyCallMacro {
-	return makeEveryOrSomeMethod(callbackArgsListMaker, false);
 }
 
 function argumentsWithDefaults(
@@ -224,9 +199,9 @@ const READONLY_ARRAY_METHODS: MacroList<PropertyCallMacro> = {
 		);
 	},
 
-	every: makeEveryMethod((keyId, valueId, expression) => [valueId, offset(keyId, -1), expression]),
+	every: makeArrayPredicateMethod("every"),
 
-	some: makeSomeMethod((keyId, valueId, expression) => [valueId, offset(keyId, -1), expression]),
+	some: makeArrayPredicateMethod("some"),
 
 	forEach: (state, prereqs, node, expression, args) => {
 		const callbackId = convertToIndexableExpression(args[0]);
