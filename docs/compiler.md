@@ -165,6 +165,14 @@ Deployment configs beside the tsconfig are excluded from asset copying so they c
 Direct `$path` references to nested project files participate in cache invalidation and watching, including optional
 files that have not been created yet. Package imports prefer explicit virtual mounts before trying a symlink's real directory.
 
+Project-reference builds treat `outDir` as compiler-owned. Keep nested Rojo projects in the source tree. A build
+removes nested project files with no corresponding source, even if you edited the output or referenced it with
+`$path`. Cleanup preserves the deployment config selected for each project.
+
+The compiler applies mount changes before compiling the owning project and its consumers. If resolution or
+compilation of the owner fails, it restores the previous copies. If an older compiler left an invalid copy in
+the output, repair its source and remove that generated copy once so the compiler can read the deployment.
+
 Libraries shared by independent games should use package output, with a Rojo layout that supports their imports.
 Code compiled as a game contains paths specific to its deployment and cannot be mounted arbitrarily in another game.
 Referencing game or model output also requires a shared runtime folder so imports use the same runtime instance.

@@ -125,7 +125,7 @@ export function setupProjectWatchProgram(build: ProjectBuild, usePolling: boolea
 	};
 
 	const collect = (filePath: string) => {
-		if (closed || !overlapsActivePath(filePath)) {
+		if (closed || !overlapsActivePath(filePath) || build.isRestoredConfig(filePath)) {
 			return;
 		}
 
