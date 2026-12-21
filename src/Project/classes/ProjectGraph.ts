@@ -228,14 +228,25 @@ export class ProjectGraph {
 
 	private validateDeploymentPaths() {
 		const outputs = [...this.projects.values()].flatMap(getOutputRoots).map(resolveProjectPath);
+		const validate = (file: string, option: string) => {
+			const resolved = resolveProjectPath(file);
+			if (outputs.some(root => isPathDescendantOf(resolved, root))) {
+				throw new ProjectError(
+					`Move ${option} "${file}" outside all compiler output directories (outDir and declarationDir).`,
+				);
+			}
+		};
+
 		for (const { data } of this.projects.values()) {
 			if (data.rojoConfigPath) {
-				const config = resolveProjectPath(data.rojoConfigPath);
-				if (outputs.some(root => isPathDescendantOf(config, root))) {
-					throw new ProjectError(
-						`Move the selected Rojo project "${data.rojoConfigPath}" outside all compiler output directories (outDir and declarationDir).`,
-					);
-				}
+				validate(data.rojoConfigPath, "the selected Rojo project");
+			}
+		}
+
+		for (const project of this.runtimeProjects) {
+			const { noInclude, includePath } = project.data.projectOptions;
+			if (noInclude && !isPackageProject(project)) {
+				validate(includePath, "the --noInclude runtime folder (includePath)");
 			}
 		}
 	}

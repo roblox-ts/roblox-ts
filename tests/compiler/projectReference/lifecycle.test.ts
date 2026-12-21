@@ -65,6 +65,53 @@ const sourceFile = process.argv[5];
 	expect(output.trim()).toBe("previous program released");
 });
 
+it.each(["out/game", "out/shared/runtime"])("rejects --noInclude at %s even before a runtime exists", folder => {
+	fixture.project("shared");
+	fixture.project("game", ["shared"]);
+	fixture.rojo({ include: { $path: folder } });
+	const includePath = fixture.file(folder);
+	const createBuild = () => fixture.createBuild({ noInclude: true, includePath });
+
+	expect(createBuild).toThrow(/--noInclude.*includePath.*outside.*outDir/);
+
+	expectSuccess(fixture.createBuild({ includePath }).build());
+	expect(createBuild).toThrow(/--noInclude.*includePath.*outside.*outDir/);
+	expect(fs.existsSync(path.join(includePath, "RuntimeLib.luau"))).toBe(true);
+});
+
+it("leaves a separately provided runtime alone with --noInclude", () => {
+	fixture.project("game");
+	fixture.write("include/RuntimeLib.luau", "return {}");
+
+	expectSuccess(fixture.createBuild({ noInclude: true }).build());
+	expect(fixture.read("include/RuntimeLib.luau")).toBe("return {}");
+});
+
+it.each([false, true])("cleans up stale package runtimes (noInclude: %s)", noInclude => {
+	fixture.project("game");
+	fixture.write("out/game/RuntimeLib.luau", "return {}");
+	const build = fixture.createBuild({
+		type: constants.ProjectType.Package,
+		noInclude,
+		includePath: fixture.file("out/game"),
+	});
+
+	expectSuccess(build.build());
+	expect(fs.existsSync(fixture.file("out/game/RuntimeLib.luau"))).toBe(false);
+});
+
+it("keeps bundled files when includePath is a junction into outDir", () => {
+	fixture.project("game");
+	fs.ensureDirSync(fixture.file("out/game/runtime"));
+	fs.ensureSymlinkSync(fixture.file("out/game/runtime"), fixture.file("include"), "junction");
+	fixture.write("out/game/runtime/stale.luau", "return 0");
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fs.existsSync(fixture.file("include/RuntimeLib.luau"))).toBe(true);
+	expect(fs.existsSync(fixture.file("include/stale.luau"))).toBe(false);
+	expect(() => fixture.createBuild({ noInclude: true })).toThrow(/--noInclude.*outside.*outDir/);
+});
+
 it.each([
 	{ includePath: "out/game/include", luau: false },
 	{ includePath: "out/game/include", luau: true },
