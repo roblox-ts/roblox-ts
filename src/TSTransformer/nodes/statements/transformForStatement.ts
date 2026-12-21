@@ -21,63 +21,6 @@ import { offset } from "TSTransformer/util/offset";
 import { getAncestor, isAncestorOf, skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
-function addFinalizersToIfStatement(node: luau.IfStatement, finalizers: luau.List<luau.Statement>) {
-	if (luau.list.isNonEmpty(node.statements)) {
-		addFinalizers(node.statements, node.statements.head, finalizers);
-	}
-	if (luau.list.isList(node.elseBody)) {
-		if (luau.list.isNonEmpty(node.elseBody)) {
-			addFinalizers(node.elseBody, node.elseBody.head, finalizers);
-		}
-	} else {
-		addFinalizersToIfStatement(node.elseBody, finalizers);
-	}
-}
-
-function addFinalizers(
-	list: luau.List<luau.Statement>,
-	node: luau.ListNode<luau.Statement>,
-	finalizers: luau.List<luau.Statement>,
-) {
-	assert(!luau.list.isEmpty(list));
-
-	const statement = node.value;
-	if (luau.isContinueStatement(statement)) {
-		const finalizersClone = luau.list.clone(finalizers);
-
-		// fix node parents
-		luau.list.forEach(finalizersClone, node => (node.parent = statement.parent));
-
-		if (node.prev) {
-			node.prev.next = finalizersClone.head;
-		} else {
-			assert(node === list.head);
-			list.head = finalizersClone.head;
-		}
-
-		node.prev = finalizersClone.tail;
-
-		finalizersClone.tail!.next = node;
-	}
-
-	if (luau.isDoStatement(statement)) {
-		if (luau.list.isNonEmpty(statement.statements)) {
-			addFinalizers(statement.statements, statement.statements.head, finalizers);
-		}
-	} else if (luau.isIfStatement(statement)) {
-		addFinalizersToIfStatement(statement, finalizers);
-	}
-
-	if (node.next) {
-		addFinalizers(list, node.next, finalizers);
-	}
-}
-
-function canSkipClone(state: TransformState, initializer: ts.VariableDeclarationList, id: ts.Identifier): boolean {
-	// is symbol used in initializer (besides its definition)
-	return !ts.FindAllReferences.Core.isSymbolReferencedInFile(id, state.typeChecker, id.getSourceFile(), initializer);
-}
-
 function isIdWriteOrAsyncRead(state: TransformState, forStatement: ts.ForStatement, id: ts.Identifier) {
 	return ts.FindAllReferences.Core.eachSymbolReferenceInFile(
 		id,
@@ -102,101 +45,88 @@ function isIdWriteOrAsyncRead(state: TransformState, forStatement: ts.ForStateme
 	);
 }
 
+// closures need a fresh local for each iteration, so a temporary outside the `while` loop carries the value
+// from one iteration to the next
+function transformLoopVariables(
+	state: TransformState,
+	node: ts.ForStatement,
+	initializer: ts.VariableDeclarationList,
+	whileStatements: luau.List<luau.Statement>,
+) {
+	if (isVarDeclaration(initializer)) {
+		DiagnosticService.addDiagnostic(errors.noVar(node));
+	}
+
+	const loopVariables = getDeclaredVariables(initializer)
+		.filter(id => isIdWriteOrAsyncRead(state, node, id))
+		.map(id => {
+			const symbol = state.typeChecker.getSymbolAtLocation(id);
+			assert(symbol);
+
+			const name = id.getText();
+			const carriedId = luau.tempId(name);
+
+			// the initializer's own references must keep the initial binding instead of observing later iterations
+			const isReferencedInInitializer = ts.FindAllReferences.Core.isSymbolReferencedInFile(
+				id,
+				state.typeChecker,
+				id.getSourceFile(),
+				initializer,
+			);
+			const initialId = isReferencedInInitializer ? luau.tempId(`${name}Copy`) : carriedId;
+			state.symbolToIdMap.set(symbol, initialId);
+
+			return { id, symbol, initialId, carriedId };
+		});
+
+	const statements = luau.list.make<luau.Statement>();
+	for (const declaration of initializer.declarations) {
+		luau.list.pushList(statements, transformVariableDeclaration(state, declaration));
+	}
+
+	const finalizers = luau.list.make<luau.Statement>();
+	for (const { id, symbol, initialId, carriedId } of loopVariables) {
+		if (initialId !== carriedId) {
+			// local _i = _iCopy
+			luau.list.push(
+				statements,
+				luau.create(luau.SyntaxKind.VariableDeclaration, { left: carriedId, right: initialId }),
+			);
+		}
+
+		state.symbolToIdMap.delete(symbol);
+		const realId = transformIdentifierDefined(state, id);
+
+		// local i = _i
+		luau.list.push(
+			whileStatements,
+			luau.create(luau.SyntaxKind.VariableDeclaration, { left: realId, right: carriedId }),
+		);
+
+		// _i = i
+		luau.list.push(
+			finalizers,
+			luau.create(luau.SyntaxKind.Assignment, { left: carriedId, operator: "=", right: realId }),
+		);
+	}
+	state.loopFinalizers.set(node, finalizers);
+
+	return statements;
+}
+
 function transformForStatementFallback(state: TransformState, node: ts.ForStatement): luau.List<luau.Statement> {
 	const { initializer, condition, incrementor, statement } = node;
 
 	const result = luau.list.make<luau.Statement>();
 	const whileStatements = luau.list.make<luau.Statement>();
-	const finalizerStatements = luau.list.make<luau.Statement>();
-
-	const variables = initializer && ts.isVariableDeclarationList(initializer) ? getDeclaredVariables(initializer) : [];
-	const hasWriteOrAsyncRead = new Set<ts.Symbol>();
-	const skipClone = new Set<ts.Symbol>();
-
-	if (initializer && ts.isVariableDeclarationList(initializer)) {
-		for (const id of variables) {
-			const symbol = state.typeChecker.getSymbolAtLocation(id);
-			assert(symbol);
-			if (isIdWriteOrAsyncRead(state, node, id)) {
-				hasWriteOrAsyncRead.add(symbol);
-			}
-			if (canSkipClone(state, initializer, id)) {
-				skipClone.add(symbol);
-			}
-		}
-	}
 
 	if (initializer) {
-		if (ts.isVariableDeclarationList(initializer)) {
-			if (isVarDeclaration(initializer)) {
-				DiagnosticService.addDiagnostic(errors.noVar(node));
-			}
-
-			for (const id of variables) {
-				const symbol = state.typeChecker.getSymbolAtLocation(id);
-				assert(symbol);
-				if (hasWriteOrAsyncRead.has(symbol)) {
-					if (skipClone.has(symbol)) {
-						state.symbolToIdMap.set(symbol, luau.tempId(id.getText()));
-					} else {
-						const copyId = luau.tempId(`${id.getText()}Copy`);
-						state.symbolToIdMap.set(symbol, copyId);
-					}
-				}
-			}
-
-			for (const declaration of initializer.declarations) {
-				luau.list.pushList(result, transformVariableDeclaration(state, declaration));
-			}
-
-			for (const id of variables) {
-				const symbol = state.typeChecker.getSymbolAtLocation(id);
-				assert(symbol);
-				if (hasWriteOrAsyncRead.has(symbol)) {
-					let tempId: luau.TemporaryIdentifier;
-					if (skipClone.has(symbol)) {
-						tempId = state.symbolToIdMap.get(symbol)!;
-						assert(tempId);
-					} else {
-						tempId = luau.tempId(id.getText());
-						const copyId = state.symbolToIdMap.get(symbol);
-						assert(copyId);
-
-						// local _i = _iCopy
-						luau.list.push(
-							result,
-							luau.create(luau.SyntaxKind.VariableDeclaration, {
-								left: tempId,
-								right: copyId,
-							}),
-						);
-					}
-					state.symbolToIdMap.delete(symbol);
-					const realId = transformIdentifierDefined(state, id);
-
-					// local i = _i
-					luau.list.push(
-						whileStatements,
-						luau.create(luau.SyntaxKind.VariableDeclaration, {
-							left: realId,
-							right: tempId,
-						}),
-					);
-
-					// _i = i
-					luau.list.push(
-						finalizerStatements,
-						luau.create(luau.SyntaxKind.Assignment, {
-							left: tempId,
-							operator: "=",
-							right: realId,
-						}),
-					);
-				}
-			}
-		} else {
-			luau.list.pushList(result, transformExpressionStatementInner(state, initializer));
-		}
+		luau.list.pushList(
+			result,
+			ts.isVariableDeclarationList(initializer)
+				? transformLoopVariables(state, node, initializer, whileStatements)
+				: transformExpressionStatementInner(state, initializer),
+		);
 	}
 
 	if (incrementor) {
@@ -265,12 +195,9 @@ function transformForStatementFallback(state: TransformState, node: ts.ForStatem
 
 	luau.list.pushList(whileStatements, transformStatementList(state, statement, getStatements(statement)));
 
-	if (luau.list.isNonEmpty(whileStatements) && luau.list.isNonEmpty(finalizerStatements)) {
-		addFinalizers(whileStatements, whileStatements.head, finalizerStatements);
-	}
-
-	if (!whileStatements.tail || !luau.isFinalStatement(whileStatements.tail.value)) {
-		luau.list.pushList(whileStatements, finalizerStatements);
+	const finalizers = state.loopFinalizers.get(node);
+	if (finalizers && (!whileStatements.tail || !luau.isFinalStatement(whileStatements.tail.value))) {
+		luau.list.pushList(whileStatements, finalizers);
 	}
 
 	luau.list.push(
@@ -359,31 +286,21 @@ function getOptimizedCondition(state: TransformState, condition: ts.Expression, 
 		return undefined;
 	}
 
-	let bound = condition.right;
-	let operator = condition.operatorToken.kind;
-	if (!isLoopVariable(state, condition.left, idSymbol)) {
-		if (!isLoopVariable(state, condition.right, idSymbol)) {
-			return undefined;
-		}
-
-		bound = condition.left;
-		switch (operator) {
-			case ts.SyntaxKind.LessThanToken:
-				operator = ts.SyntaxKind.GreaterThanToken;
-				break;
-			case ts.SyntaxKind.LessThanEqualsToken:
-				operator = ts.SyntaxKind.GreaterThanEqualsToken;
-				break;
-			case ts.SyntaxKind.GreaterThanToken:
-				operator = ts.SyntaxKind.LessThanToken;
-				break;
-			case ts.SyntaxKind.GreaterThanEqualsToken:
-				operator = ts.SyntaxKind.LessThanEqualsToken;
-				break;
-		}
+	const operator = condition.operatorToken.kind;
+	const isLess = operator === ts.SyntaxKind.LessThanToken || operator === ts.SyntaxKind.LessThanEqualsToken;
+	const isGreater = operator === ts.SyntaxKind.GreaterThanToken || operator === ts.SyntaxKind.GreaterThanEqualsToken;
+	if (!isLess && !isGreater) {
+		return undefined;
 	}
 
-	return { bound, operator };
+	const inclusive =
+		operator === ts.SyntaxKind.LessThanEqualsToken || operator === ts.SyntaxKind.GreaterThanEqualsToken;
+
+	if (isLoopVariable(state, condition.left, idSymbol)) {
+		return { bound: condition.right, ascending: isLess, inclusive };
+	} else if (isLoopVariable(state, condition.right, idSymbol)) {
+		return { bound: condition.left, ascending: isGreater, inclusive };
+	}
 }
 
 function isMutatedInBody(state: TransformState, identifier: ts.Identifier, body: ts.Statement): boolean {
@@ -439,16 +356,8 @@ function transformForStatementOptimized(state: TransformState, node: ts.ForState
 		return undefined;
 	}
 
-	const { bound, operator } = comparison;
-	if (operator === ts.SyntaxKind.LessThanToken || operator === ts.SyntaxKind.LessThanEqualsToken) {
-		if (increment.value < 0) {
-			return undefined;
-		}
-	} else if (operator === ts.SyntaxKind.GreaterThanToken || operator === ts.SyntaxKind.GreaterThanEqualsToken) {
-		if (increment.value > 0) {
-			return undefined;
-		}
-	} else {
+	const { bound, ascending, inclusive } = comparison;
+	if (ascending !== increment.value > 0) {
 		return undefined;
 	}
 
@@ -461,8 +370,6 @@ function transformForStatementOptimized(state: TransformState, node: ts.ForState
 	}
 
 	// commit to the optimization and start transforming..
-
-	const result = luau.list.make<luau.Statement>();
 
 	const id = transformIdentifierDefined(state, decName);
 
@@ -487,15 +394,11 @@ function transformForStatementOptimized(state: TransformState, node: ts.ForState
 
 	const statements = transformStatementList(state, statement, getStatements(statement));
 
-	if (operator === ts.SyntaxKind.LessThanToken) {
-		end = offset(end, -1);
-	} else if (operator === ts.SyntaxKind.GreaterThanToken) {
-		end = offset(end, 1);
+	if (!inclusive) {
+		end = offset(end, ascending ? -1 : 1);
 	}
 
-	luau.list.push(result, luau.create(luau.SyntaxKind.NumericForStatement, { id, start, end, step, statements }));
-
-	return result;
+	return luau.list.make(luau.create(luau.SyntaxKind.NumericForStatement, { id, start, end, step, statements }));
 }
 
 export function transformForStatement(state: TransformState, node: ts.ForStatement): luau.List<luau.Statement> {
