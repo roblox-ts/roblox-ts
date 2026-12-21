@@ -1,16 +1,11 @@
 import fs from "fs-extra";
 import path from "path";
-import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
+import { getOutputRoots, ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
 import { compileFiles } from "Project/functions/compileFiles";
 import { copyInclude } from "Project/functions/copyInclude";
 import { createProgramFactory } from "Project/functions/createProgramFactory";
 import { getChangedSourceFiles } from "Project/functions/getChangedSourceFiles";
-import {
-	getOutputRoots,
-	getProjectOutputs,
-	syncProjectOutputs,
-	validateProjectOutputs,
-} from "Project/functions/getProjectOutputs";
+import { getProjectOutputs, syncProjectOutputs, validateProjectOutputs } from "Project/functions/getProjectOutputs";
 import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";

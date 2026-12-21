@@ -172,13 +172,52 @@ it("restores an edited orphan if its owner fails and removes it after repair", (
 	expect(fixture.read("out/game/init.luau")).toContain('"shared", "value").value');
 });
 
-it("does not write through a symlink in place of a copied project", () => {
+it("does not replace a directory in place of a copied project", () => {
+	fixture.rojo({ shared: { $path: "out/shared/value.luau" } });
 	mount("first");
-	fixture.json("other.json", { name: "other", tree: { $className: "Folder" } });
-	fs.ensureSymlinkSync(fixture.file("other.json"), fixture.file(output), "file");
+	fs.ensureDirSync(fixture.file(output));
+
 	const result = fixture.createBuild().build();
 	expect(result.diagnostics[0].messageText).toContain("Cannot replace");
+	expect(fs.statSync(fixture.file(output)).isDirectory()).toBe(true);
+});
+
+it.each([false, true])("rejects a linked project before reading or writing it (source present: %s)", present => {
+	if (present) {
+		mount("first");
+	}
+	fixture.json("other.json", { name: "other", tree: { $className: "Folder" } });
+	fs.ensureSymlinkSync(fixture.file("other.json"), fixture.file(output), "file");
+
+	expect(() => fixture.createBuild()).toThrow(/symbolic link.*outDir/);
 	expect(fs.readJsonSync(fixture.file("other.json")).name).toBe("other");
+});
+
+it("rejects a junction before emitting imports through a mount that cleanup would remove", () => {
+	fixture.json("external/default.project.json", {
+		name: "nested",
+		tree: { $className: "Folder", custom: { $path: "../value.luau" } },
+	});
+	const link = fixture.file("out/shared/mount");
+	fs.ensureSymlinkSync(fixture.file("external"), link, "junction");
+
+	expect(() => fixture.createBuild()).toThrow(/junction.*mount.*outDir/);
+	expect(fs.existsSync(fixture.file("out/game/init.luau"))).toBe(false);
+	expect(fs.existsSync(fixture.file("external/default.project.json"))).toBe(true);
+
+	fs.unlinkSync(link);
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/init.luau")).toContain('"shared", "value").value');
+});
+
+it("copies a linked source asset as a regular file and accepts the next build", () => {
+	fixture.write("external.txt", "hello");
+	fs.ensureSymlinkSync(fixture.file("external.txt"), fixture.file("shared/src/nested/asset.txt"), "file");
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fs.lstatSync(fixture.file("out/shared/nested/asset.txt")).isFile()).toBe(true);
+	expect(fixture.read("out/shared/nested/asset.txt")).toBe("hello");
+	expectSuccess(fixture.createBuild().build());
 });
 
 it.each(["child/child.project.json", "child"])("resolves a newly copied project that mounts %s", child => {

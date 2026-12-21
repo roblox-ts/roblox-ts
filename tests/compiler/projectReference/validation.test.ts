@@ -45,6 +45,32 @@ it.each([
 	expect(fixture.read("out/game/keep.luau")).toBe("return 7");
 });
 
+it("rejects an output junction pointing back at source before cleanup", () => {
+	fixture.project("game");
+	fs.ensureSymlinkSync(fixture.file("game/src"), fixture.file("out/game"), "junction");
+
+	expect(() => fixture.createBuild()).toThrow(/contains source directory/);
+	expect(fixture.read("game/src/index.ts")).toContain("export const value = 1");
+});
+
+it("allows a junction to a dedicated output tree", () => {
+	fixture.project("game");
+	fs.ensureDirSync(fixture.file("generated"));
+	fs.ensureSymlinkSync(fixture.file("generated"), fixture.file("out/game"), "junction");
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("generated/init.luau")).toContain("value = 1");
+});
+
+it("rejects links below a separate declarationDir before overwriting external declarations", () => {
+	fixture.project("game", [], { declaration: true, declarationDir: "../types" });
+	fixture.write("external.d.ts", "export declare const original: true;");
+	fs.ensureSymlinkSync(fixture.file("external.d.ts"), fixture.file("types/index.d.ts"), "file");
+
+	expect(() => fixture.createBuild()).toThrow(/symbolic link.*index.d.ts.*declarationDir/);
+	expect(fixture.read("external.d.ts")).toContain("original");
+});
+
 it("rejects source and asset output collisions before overwriting either output", () => {
 	fixture.project("game");
 	fixture.write("game/src/value.ts", "export const value = 1;");

@@ -1,13 +1,13 @@
 import fs from "fs-extra";
 import path from "path";
 import { ProjectBuild } from "Project/classes/ProjectBuild";
+import { getOutputRoots } from "Project/classes/ProjectGraph";
 import { compileFiles } from "Project/functions/compileFiles";
 import { copyFiles } from "Project/functions/copyFiles";
 import { copyInclude } from "Project/functions/copyInclude";
 import { createPathTranslator } from "Project/functions/createPathTranslator";
 import { createProjectProgram } from "Project/functions/createProjectProgram";
 import { getChangedSourceFiles } from "Project/functions/getChangedSourceFiles";
-import { getOutputRoots } from "Project/functions/getProjectOutputs";
 import { PACKAGE_ROOT, TS_EXT, TSX_EXT } from "Shared/constants";
 import { DiagnosticFactory, errors, getDiagnosticId } from "Shared/diagnostics";
 import { assert } from "Shared/util/assert";
