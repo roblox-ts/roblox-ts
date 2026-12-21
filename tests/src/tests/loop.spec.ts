@@ -102,6 +102,18 @@ export = () => {
 		expect(iterations.map(read => read()).join(",")).to.equal("0,1,2");
 	});
 
+	it("should capture loop variables declared in the same or a later initializer", () => {
+		let readInitial = () => -1;
+		for (let i: number = ((readInitial = () => i), 0); i < 2; i++) {}
+		expect(readInitial()).to.equal(0);
+
+		const values = new Array<number>();
+		for (let read = () => i, i = 1; i < 3; i++) {
+			values.push(read());
+		}
+		expect(values.join(",")).to.equal("1,1");
+	});
+
 	it("should collect nested loop bindings and omit skipped elements", () => {
 		const values = new Array<number>();
 		for (let [{ value }, , [other]] = [{ value: 0 }, 100, [2]] as const; value < 2; value++) {
