@@ -221,8 +221,23 @@ export class ProjectGraph {
 			}
 		}
 
+		this.validateDeploymentPaths();
 		this.mapReferencePaths();
 		this.refreshRojoProjects();
+	}
+
+	private validateDeploymentPaths() {
+		const outputs = [...this.projects.values()].flatMap(getOutputRoots).map(resolveProjectPath);
+		for (const { data } of this.projects.values()) {
+			if (data.rojoConfigPath) {
+				const config = resolveProjectPath(data.rojoConfigPath);
+				if (outputs.some(root => isPathDescendantOf(config, root))) {
+					throw new ProjectError(
+						`Move the selected Rojo project "${data.rojoConfigPath}" outside all compiler output directories (outDir and declarationDir).`,
+					);
+				}
+			}
+		}
 	}
 
 	public refreshRojoProjects() {
