@@ -3,8 +3,8 @@ import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
+import { addArray, createSpreadLoop } from "TSTransformer/util/createSpreadLoop";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
-import { addArray, getAddIterableToArrayBuilder } from "TSTransformer/util/getAddIterableToArrayBuilder";
 import { createArrayPointer, disableArrayInline } from "TSTransformer/util/pointer";
 import { isArrayType, isDefinitelyType } from "TSTransformer/util/types";
 import ts from "typescript";
@@ -47,8 +47,7 @@ export function transformArrayLiteralExpression(
 				// table.move includes the pending offset in its destination without consuming it
 				addArray(prereqs, spreadExp, ptr.value, lengthId, pendingElements, i < node.elements.length - 1);
 			} else {
-				const builder = getAddIterableToArrayBuilder(state, element.expression, type);
-				const loop = builder(prereqs, spreadExp, ptr.value, lengthId);
+				const loop = createSpreadLoop(state, prereqs, element.expression, spreadExp, ptr.value, lengthId);
 
 				// fold pending elements into the length once, even for an empty iterable
 				if (pendingElements > 0) {
