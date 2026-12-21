@@ -59,6 +59,38 @@ export = () => {
 		expect(foo()).to.equal("foo");
 	});
 
+	it("should support returning a function expression from try", () => {
+		function tryArrow(): () => number {
+			const x = 7;
+			try {
+				return () => x;
+			} catch {
+				return () => -1;
+			}
+		}
+
+		const arrow = tryArrow();
+		expect(arrow).to.be.a("function");
+		expect(arrow()).to.equal(7);
+
+		function tryFunctionExpression(): () => number {
+			const x = 8;
+			try {
+				return function () {
+					return x;
+				};
+			} catch {
+				return function () {
+					return -1;
+				};
+			}
+		}
+
+		const fn = tryFunctionExpression();
+		expect(fn).to.be.a("function");
+		expect(fn()).to.equal(8);
+	});
+
 	it("should support try/catch with return in catch block", () => {
 		function foo(): unknown {
 			try {
