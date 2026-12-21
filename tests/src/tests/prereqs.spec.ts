@@ -446,6 +446,33 @@ export = () => {
 		expect(values.size()).to.equal(0);
 	});
 
+	it("should read the previous value in a for-of assignment default", () => {
+		let value: string | number = "old";
+		for ([, value = `${value}!`] of string.gmatch("a", "(.)")) {}
+		expect(value).to.equal("old!");
+	});
+
+	it("should resolve the for-of destination once before a default can change it", () => {
+		const first: Array<string | number> = ["old"];
+		const second: Array<string | number> = ["unchanged", "other"];
+		let target = first;
+		let index = 0;
+		let defaults = 0;
+		function fallback() {
+			defaults++;
+			target = second;
+			return index;
+		}
+
+		for ([, target[index++] = fallback()] of string.gmatch("a", "(.)")) {}
+		for ([, target[index++] = fallback()] of string.gmatch("bc", "(.)(.)")) {}
+
+		expect(first[0]).to.equal(1);
+		expect(second.join(",")).to.equal("unchanged,c");
+		expect(index).to.equal(2);
+		expect(defaults).to.equal(1);
+	});
+
 	it("should isolate inline iterator assignment defaults", () => {
 		const values = [1, 2, 3];
 		let count = 0;

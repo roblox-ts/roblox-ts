@@ -5,6 +5,7 @@ import { SYMBOL_NAMES, TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformArrayAssignmentPattern } from "TSTransformer/nodes/binding/transformArrayAssignmentPattern";
+import { transformAssignmentPatternTarget } from "TSTransformer/nodes/binding/transformAssignmentPatternElement";
 import { transformBindingName } from "TSTransformer/nodes/binding/transformBindingName";
 import { transformObjectAssignmentPattern } from "TSTransformer/nodes/binding/transformObjectAssignmentPattern";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
@@ -100,34 +101,15 @@ function tryInlinePattern(
 			}
 			luau.list.push(ids, id);
 		} else {
-			let fallback: ts.Expression | undefined;
+			const value = luau.tempId("binding");
+			const valuePrereqs = new Prereqs();
 			if (ts.isBinaryExpression(element)) {
-				fallback = skipDownwards(element.right);
+				valuePrereqs.push(transformInitializer(state, value, skipDownwards(element.right)));
 				element = skipDownwards(element.left);
 			}
 
-			const value = luau.tempId("binding");
-			if (
-				ts.isIdentifier(element) ||
-				ts.isElementAccessExpression(element) ||
-				ts.isPropertyAccessExpression(element)
-			) {
-				const left = transformWritableExpression(state, bindings, element, fallback !== undefined);
-				bindings.push(luau.create(luau.SyntaxKind.Assignment, { left, operator: "=", right: value }));
-				if (fallback) {
-					bindings.push(transformInitializer(state, left, fallback));
-				}
-			} else {
-				if (fallback) {
-					bindings.push(transformInitializer(state, value, fallback));
-				}
-				if (ts.isArrayLiteralExpression(element)) {
-					transformArrayAssignmentPattern(state, bindings, element, value);
-				} else {
-					assert(ts.isObjectLiteralExpression(element), "Expected object assignment pattern");
-					transformObjectAssignmentPattern(state, bindings, element, value);
-				}
-			}
+			// the default can read the previous value or change the assignment target
+			transformAssignmentPatternTarget(state, bindings, element, valuePrereqs, value);
 			luau.list.push(ids, value);
 		}
 	}
