@@ -12,6 +12,7 @@ import ts from "typescript";
 
 export interface ProjectOutputs {
 	roots: Array<string>;
+	rojoChanged: boolean;
 	files: Map<string, string | undefined>;
 	assets: Map<string, { input: string; output: string }>;
 }
@@ -80,7 +81,12 @@ export function validateProjectOutputs(graph: ProjectGraph) {
 	}
 }
 
-export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, program: ts.Program): ProjectOutputs {
+export function getProjectOutputs(
+	project: ProjectNode,
+	graph: ProjectGraph,
+	program: ts.Program,
+	isConfigPath: (file: string) => boolean,
+): ProjectOutputs {
 	const roots = getOutputRoots(project);
 	const files = new Map<string, string | undefined>();
 	const assets = new Map<string, { input: string; output: string }>();
@@ -133,6 +139,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 			.map(projectPathKey),
 	);
 
+	let rojoChanged = false;
 	const walk = (input: string) => {
 		if (excluded.some(root => isPathDescendantOf(input, root)) || !fs.existsSync(input)) {
 			return;
@@ -163,6 +170,13 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 
 			const output = translator.getOutputPath(input);
 			addOutput(output, input);
+			// rewriting a watched config would trigger another build, even when its contents are unchanged
+			if (isConfigPath(output)) {
+				if (fs.existsSync(output) && fs.readFileSync(output).equals(fs.readFileSync(input))) {
+					return;
+				}
+				rojoChanged = true;
+			}
 			assets.set(projectPathKey(output), { input, output });
 		}
 	};
@@ -192,7 +206,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 		}
 	}
 
-	return { roots, files, assets };
+	return { roots, files, assets, rojoChanged };
 }
 
 export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: boolean, program: ts.Program) {

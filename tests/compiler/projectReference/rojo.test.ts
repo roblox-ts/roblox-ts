@@ -334,3 +334,47 @@ it.each([false, true])("recovers after repairing a newly referenced nested proje
 		await watch.close();
 	}
 });
+
+it.each([false, true])("settles after copying a nested project with CLI defaults (polling=%s)", async usePolling => {
+	fs.renameSync(fixture.file("shared/src/index.ts"), fixture.file("shared/src/value.ts"));
+	fixture.write("game/src/index.ts", 'import { value } from "../../shared/src/value"; export const result = value;');
+	const update = (name: string) =>
+		fixture.json("shared/src/default.project.json", {
+			name: "nested",
+			tree: { $className: "Folder", [name]: { $path: "value.luau" } },
+		});
+	update("before");
+
+	const watch = await startWatch(fixture, usePolling, "cli");
+	try {
+		expect(fixture.read("out/game/init.luau")).toContain('"shared", "before"');
+
+		await watch.edit(() => update("after"));
+		expect(fixture.read("out/game/init.luau")).toContain('"shared", "after"');
+		await watch.expectNoBuild(() => {});
+	} finally {
+		await watch.close();
+	}
+});
+
+it("skips unchanged Rojo projects while retaining normal asset writes", () => {
+	const project = fixture.file("out/shared/custom.json");
+	const config = fs.readJsonSync(fixture.file("default.project.json"));
+	for (const name of ["include", "shared", "game"]) {
+		config.tree.ReplicatedStorage[name].$path = `../../${config.tree.ReplicatedStorage[name].$path}`;
+	}
+	fixture.json("shared/src/custom.json", config);
+	fs.copySync(fixture.file("shared/src/custom.json"), project);
+	fixture.json("shared/src/.project.json", { value: 1 });
+	const build = fixture.createBuild({ writeOnlyChanged: false, rojo: project });
+	expectSuccess(build.build());
+
+	const asset = fixture.file("out/shared/.project.json");
+	const timestamp = new Date("2020-01-01T00:00:00Z");
+	fs.utimesSync(project, timestamp, timestamp);
+	fs.utimesSync(asset, timestamp, timestamp);
+
+	expectSuccess(build.build());
+	expect(fs.statSync(project).mtimeMs).toBe(timestamp.getTime());
+	expect(fs.statSync(asset).mtimeMs).not.toBe(timestamp.getTime());
+});
