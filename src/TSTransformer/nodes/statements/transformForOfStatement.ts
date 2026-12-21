@@ -13,6 +13,7 @@ import { transformInitializer } from "TSTransformer/nodes/transformInitializer";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { transformWritableExpression } from "TSTransformer/nodes/transformWritable";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
+import { breakIf } from "TSTransformer/util/breakIf";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { createHoistDeclaration } from "TSTransformer/util/createHoistDeclaration";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
@@ -135,14 +136,6 @@ function getFixedTupleIds(state: TransformState, type: ts.Type) {
 				? label.name.text
 				: "element";
 		return luau.tempId(name);
-	});
-}
-
-function breakIf(condition: luau.Expression) {
-	return luau.create(luau.SyntaxKind.IfStatement, {
-		condition,
-		statements: luau.list.make(luau.create(luau.SyntaxKind.BreakStatement, {})),
-		elseBody: luau.list.make(),
 	});
 }
 

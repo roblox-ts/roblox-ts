@@ -5,7 +5,7 @@ import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
-import { getAddIterableToArrayBuilder } from "TSTransformer/util/getAddIterableToArrayBuilder";
+import { createSpreadLoop } from "TSTransformer/util/createSpreadLoop";
 import { isArrayType, isDefinitelyType, isLuaTupleType } from "TSTransformer/util/types";
 import { validateNotAnyType } from "TSTransformer/util/validateNotAny";
 import { getTupleCall } from "TSTransformer/util/wrapReturnIfLuaTuple";
@@ -30,10 +30,9 @@ export function transformSpreadElement(state: TransformState, prereqs: Prereqs, 
 	if (isDefinitelyType(type, isArrayType(state))) {
 		return luau.call(luau.globals.unpack, [expression]);
 	} else {
-		const addIterableToArrayBuilder = getAddIterableToArrayBuilder(state, node.expression, type);
 		const arrayId = prereqs.pushToVar(luau.array(), "array");
 		const lengthId = prereqs.pushToVar(luau.number(0), "length");
-		prereqs.pushList(addIterableToArrayBuilder(prereqs, expression, arrayId, lengthId));
+		prereqs.pushList(createSpreadLoop(state, prereqs, node.expression, expression, arrayId, lengthId));
 		return luau.call(luau.globals.unpack, [arrayId]);
 	}
 }
