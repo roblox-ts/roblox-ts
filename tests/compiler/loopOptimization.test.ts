@@ -12,6 +12,10 @@ describe("fallback", () => {
 		["ambient constant bound", "declare const limit = 3; for (let i = 0; i < limit; i++) { print(i); }"],
 		["arithmetic overflow", "for (let i = 0; i < 9007199254740991 + 1; i++) { print(i); break; }"],
 		[
+			"captured variable with nested continues",
+			"declare const limit: number; for (let i = 0; i < limit; i++) { task.defer(() => print(i)); while (math.random() > 0.5) { if (math.random() > 0.9) { continue; } print(i); } if (i === 1) { continue; } print(i); }",
+		],
+		[
 			"changing array-size bound",
 			"const values = [1, 2, 3, 4];\n\t\t\tfor (let i = 0; i < values.size(); i++) { values.pop(); }",
 		],

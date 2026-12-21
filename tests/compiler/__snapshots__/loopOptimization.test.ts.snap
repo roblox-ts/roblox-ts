@@ -41,6 +41,41 @@ return nil
 "
 `;
 
+exports[`fallback captured variable with nested continues 1`] = `
+"do
+	local _i = 0
+	local _shouldIncrement = false
+	while true do
+		local i = _i
+		if _shouldIncrement then
+			i += 1
+		else
+			_shouldIncrement = true
+		end
+		if not (i < limit) then
+			break
+		end
+		task.defer(function()
+			return print(i)
+		end)
+		while math.random() > 0.5 do
+			if math.random() > 0.9 then
+				continue
+			end
+			print(i)
+		end
+		if i == 1 then
+			_i = i
+			continue
+		end
+		print(i)
+		_i = i
+	end
+end
+return nil
+"
+`;
+
 exports[`fallback changing array-size bound 1`] = `
 "local values = { 1, 2, 3, 4 }
 do
