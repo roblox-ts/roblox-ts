@@ -278,6 +278,9 @@ export class TransformState {
 
 	public symbolToIdMap = new Map<ts.Symbol, luau.TemporaryIdentifier>();
 
+	// statements that carry a `for` loop's variables into its next iteration, needed before each `continue`
+	public readonly loopFinalizers = new Map<ts.Node, luau.List<luau.Statement>>();
+
 	// stores a mapping of `key` in `obj[key] = value` for classes so that the `key` can be referred to later
 	private classElementToObjectKeyMap = new Map<ts.ClassElement, luau.SimpleTypes>();
 

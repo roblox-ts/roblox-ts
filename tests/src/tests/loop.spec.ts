@@ -90,6 +90,37 @@ export = () => {
 		expect(visited.join(",")).to.equal("0,3");
 	});
 
+	it("should carry captured loop variables past continues in try blocks and nested loops", () => {
+		const outer = new Array<() => number>();
+		const inner = new Array<() => number>();
+		const visited = new Array<number>();
+		let limit = 4;
+		for (let i = 0; i < limit; i++) {
+			outer.push(() => i);
+			if (i === 1) {
+				i++;
+			}
+
+			try {
+				if (i === 2) {
+					continue;
+				}
+			} catch {}
+
+			for (let j = 0; j < limit - 2; j++) {
+				inner.push(() => j);
+				if (j === 0) {
+					continue;
+				}
+				visited.push(i * 10 + j);
+			}
+		}
+
+		expect(outer.map(read => read()).join(",")).to.equal("0,2,3");
+		expect(inner.map(read => read()).join(",")).to.equal("0,1,0,1");
+		expect(visited.join(",")).to.equal("1,31");
+	});
+
 	it("should retain the initializer binding captured by a loop initializer", () => {
 		const initial = new Array<() => number>();
 		const iterations = new Array<() => number>();

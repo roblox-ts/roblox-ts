@@ -4,6 +4,7 @@ import { TransformState } from "TSTransformer";
 import { transformBindingName } from "TSTransformer/nodes/binding/transformBindingName";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { TryUses } from "TSTransformer/types";
+import { createContinueStatements } from "TSTransformer/util/createContinueStatements";
 import {
 	isBreakBlockedByTryStatement,
 	isReturnBlockedByTryStatement,
@@ -181,7 +182,7 @@ function transformFlowControl(
 			if (tryUses.usesContinue) {
 				flowControlCases.push({
 					condition: createFlowControlCondition(state, node, exitTypeId, "TRY_CONTINUE"),
-					statements: luau.list.make(luau.create(luau.SyntaxKind.ContinueStatement, {})),
+					statements: createContinueStatements(state, node),
 				});
 			}
 		}
