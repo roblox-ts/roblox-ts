@@ -82,3 +82,22 @@ end
 return nil
 "
 `;
+
+exports[`tracks writes through wrapped for-of targets in closures 1`] = `
+"local target = { 0 }
+local function fallback()
+	for _binding in map do
+		target = _binding
+	end
+	return 1
+end
+for _, _binding in iterator do
+	local _exp = target
+	if _binding == nil then
+		_binding = fallback()
+	end
+	_exp[1] = _binding
+end
+return nil
+"
+`;

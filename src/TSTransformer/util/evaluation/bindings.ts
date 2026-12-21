@@ -1,5 +1,6 @@
 import { TransformState } from "TSTransformer";
 import { BindingKey } from "TSTransformer/util/evaluation/facts";
+import { skipUpwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
 function getExecutionScope(node: ts.Node) {
@@ -64,7 +65,7 @@ export function getBindingUsage(state: TransformState, sourceFile: ts.SourceFile
 					getExecutionScope(declaration) !== getExecutionScope(node)
 				) {
 					captured.add(symbol);
-					if (ts.isAssignmentTarget(node)) {
+					if (ts.isAssignmentTarget(skipUpwards(node))) {
 						writtenByClosure.add(symbol);
 					}
 				}
