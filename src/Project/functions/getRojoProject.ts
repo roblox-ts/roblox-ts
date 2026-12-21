@@ -4,10 +4,6 @@ import path from "path";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
 import { createTextDiagnostic } from "Shared/util/createTextDiagnostic";
 
-export function isRojoProjectFile(filePath: string) {
-	return /^.+\.project\.json$/.test(path.basename(filePath));
-}
-
 export function getRojoProject(configPath: string, configPaths: Set<string>) {
 	const files = new Map<string, string | undefined>();
 	const directories = new Set<string>();
@@ -36,7 +32,7 @@ export function getRojoProject(configPath: string, configPaths: Set<string>) {
 			const child = path.join(directory, entry.name);
 			if (entry.isDirectory() || (entry.isSymbolicLink() && fs.statSync(child).isDirectory())) {
 				visitDirectory(child);
-			} else if (isRojoProjectFile(entry.name)) {
+			} else if (/^.+\.project\.json$/.test(entry.name)) {
 				visitConfig(child);
 			}
 		}
@@ -52,7 +48,7 @@ export function getRojoProject(configPath: string, configPaths: Set<string>) {
 				const directory = typeof value === "string" ? value : value?.optional;
 				if (typeof directory === "string") {
 					const resolved = path.resolve(basePath, directory);
-					if (isRojoProjectFile(resolved)) {
+					if (/^.+\.project\.json$/.test(path.basename(resolved))) {
 						// Rojo nests a referenced project file
 						if (fs.existsSync(resolved)) {
 							visitConfig(resolved);

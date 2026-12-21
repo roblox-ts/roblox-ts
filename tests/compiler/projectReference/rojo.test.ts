@@ -336,8 +336,13 @@ it.each([false, true])("recovers after repairing a newly referenced nested proje
 });
 
 it.each([false, true])("settles after copying a nested project with CLI defaults (polling=%s)", async usePolling => {
+	fs.renameSync(fixture.file("shared/src/index.ts"), fixture.file("shared/src/value.ts"));
+	fixture.write("game/src/index.ts", 'import { value } from "../../shared/src/value"; export const result = value;');
 	const update = (name: string) =>
-		fixture.json("shared/src/default.project.json", { name: "nested", tree: { [name]: { $path: "init.luau" } } });
+		fixture.json("shared/src/default.project.json", {
+			name: "nested",
+			tree: { $className: "Folder", [name]: { $path: "value.luau" } },
+		});
 	update("before");
 
 	const watch = await startWatch(fixture, usePolling, "cli");
@@ -353,12 +358,17 @@ it.each([false, true])("settles after copying a nested project with CLI defaults
 });
 
 it("skips unchanged Rojo projects while retaining normal asset writes", () => {
-	fixture.json("shared/src/default.project.json", { name: "nested", tree: { current: { $path: "init.luau" } } });
+	const project = fixture.file("out/shared/custom.json");
+	const config = fs.readJsonSync(fixture.file("default.project.json"));
+	for (const name of ["include", "shared", "game"]) {
+		config.tree.ReplicatedStorage[name].$path = `../../${config.tree.ReplicatedStorage[name].$path}`;
+	}
+	fixture.json("shared/src/custom.json", config);
+	fs.copySync(fixture.file("shared/src/custom.json"), project);
 	fixture.json("shared/src/.project.json", { value: 1 });
-	const build = fixture.createBuild({ writeOnlyChanged: false });
+	const build = fixture.createBuild({ writeOnlyChanged: false, rojo: project });
 	expectSuccess(build.build());
 
-	const project = fixture.file("out/shared/default.project.json");
 	const asset = fixture.file("out/shared/.project.json");
 	const timestamp = new Date("2020-01-01T00:00:00Z");
 	fs.utimesSync(project, timestamp, timestamp);

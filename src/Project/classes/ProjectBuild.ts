@@ -11,7 +11,6 @@ import {
 	syncProjectOutputs,
 	validateProjectOutputs,
 } from "Project/functions/getProjectOutputs";
-import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
 import { ProjectOptions } from "Shared/types";
@@ -144,7 +143,9 @@ export class ProjectBuild {
 				return true;
 			}
 		}
-		return isRojoProjectFile(filePath) && this.isRojoConfigDirectory(path.dirname(filePath));
+		return (
+			/^.+\.project\.json$/.test(path.basename(filePath)) && this.isRojoConfigDirectory(path.dirname(filePath))
+		);
 	}
 
 	public isRojoConfigDirectory(directory: string) {
@@ -284,7 +285,7 @@ export class ProjectBuild {
 		const createProgram = createProgramFactory(data, config.options, config.projectReferences);
 		const builder = createProgram(config.fileNames, config.options, undefined, state.builder);
 		const program = builder.getProgram();
-		const outputs = getProjectOutputs(state.project, this.graph, program);
+		const outputs = getProjectOutputs(state.project, this.graph, program, file => this.isConfigPath(file));
 
 		state.inputs = new Set(program.getSourceFiles().map(file => projectPathKey(file.fileName)));
 
@@ -302,13 +303,7 @@ export class ProjectBuild {
 		const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
 		if (!result.emitSkipped) {
 			syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
-			if (
-				[...outputs.assets.values()].some(
-					({ output, input }) =>
-						this.isConfigPath(output) &&
-						data.rojoConfigFiles?.get(output) !== fs.readFileSync(input, "utf8"),
-				)
-			) {
+			if (outputs.rojoChanged) {
 				// consumers must see project files just copied by a dependency
 				this.graph.refreshRojoProjects();
 			}

@@ -3,7 +3,6 @@ import path from "path";
 import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
 import { checkFileName } from "Project/functions/checkFileName";
 import { getIncludeFiles } from "Project/functions/getIncludeFiles";
-import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { transformDeclarationFile } from "Project/functions/transformDeclarationFile";
 import { ProjectError } from "Shared/errors/ProjectError";
 import { assert } from "Shared/util/assert";
@@ -13,6 +12,7 @@ import ts from "typescript";
 
 export interface ProjectOutputs {
 	roots: Array<string>;
+	rojoChanged: boolean;
 	files: Map<string, string | undefined>;
 	assets: Map<string, { input: string; output: string }>;
 }
@@ -81,7 +81,12 @@ export function validateProjectOutputs(graph: ProjectGraph) {
 	}
 }
 
-export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, program: ts.Program): ProjectOutputs {
+export function getProjectOutputs(
+	project: ProjectNode,
+	graph: ProjectGraph,
+	program: ts.Program,
+	isConfigPath: (file: string) => boolean,
+): ProjectOutputs {
 	const roots = getOutputRoots(project);
 	const files = new Map<string, string | undefined>();
 	const assets = new Map<string, { input: string; output: string }>();
@@ -134,6 +139,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 			.map(projectPathKey),
 	);
 
+	let rojoChanged = false;
 	const walk = (input: string) => {
 		if (excluded.some(root => isPathDescendantOf(input, root)) || !fs.existsSync(input)) {
 			return;
@@ -149,7 +155,8 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 			}
 		} else {
 			// a composite root can include deployment configs beside tsconfig, not just source assets
-			const isDeploymentConfig = path.dirname(input) === project.data.projectPath && isRojoProjectFile(input);
+			const isDeploymentConfig =
+				path.dirname(input) === project.data.projectPath && /^.+\.project\.json$/.test(path.basename(input));
 			if (graph.configPaths.has(input) || buildInfoPaths.has(projectPathKey(input)) || isDeploymentConfig) {
 				return;
 			}
@@ -163,6 +170,13 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 
 			const output = translator.getOutputPath(input);
 			addOutput(output, input);
+			// rewriting a watched config would trigger another build, even when its contents are unchanged
+			if (isConfigPath(output)) {
+				if (fs.existsSync(output) && fs.readFileSync(output).equals(fs.readFileSync(input))) {
+					return;
+				}
+				rojoChanged = true;
+			}
 			assets.set(projectPathKey(output), { input, output });
 		}
 	};
@@ -192,7 +206,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph, pro
 		}
 	}
 
-	return { roots, files, assets };
+	return { roots, files, assets, rojoChanged };
 }
 
 export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: boolean, program: ts.Program) {
@@ -205,12 +219,7 @@ export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: bo
 			continue;
 		}
 
-		// rewriting a nested Rojo project would trigger its own watcher on every build
-		if (
-			(writeOnlyChanged || isRojoProjectFile(output)) &&
-			fs.existsSync(output) &&
-			fs.readFileSync(output).equals(fs.readFileSync(input))
-		) {
+		if (writeOnlyChanged && fs.existsSync(output) && fs.readFileSync(output).equals(fs.readFileSync(input))) {
 			continue;
 		}
 
