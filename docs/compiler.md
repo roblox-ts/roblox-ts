@@ -171,6 +171,10 @@ The compiler reserves `outDir/.rbxtsc-rojo` while tracking copies. This file rec
 and contents so a fresh build can remove deleted sources' copies while preserving manually edited configs.
 Keep it with the output between builds. If it is missing, cleanup conservatively retains discovered configs.
 
+On upgrade, the first successful build records existing copies that still have source files. If an earlier compiler
+left an invalid copy in the output, repair its source and remove that specific generated copy once. The compiler
+reads the existing deployment before it can determine which files to copy.
+
 Libraries shared by independent games should use package output, with a Rojo layout that supports their imports.
 Code compiled as a game contains paths specific to its deployment and cannot be mounted arbitrarily in another game.
 Referencing game or model output also requires a shared runtime folder so imports use the same runtime instance.
