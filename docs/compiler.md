@@ -165,15 +165,13 @@ Deployment configs beside the tsconfig are excluded from asset copying so they c
 Direct `$path` references to nested project files participate in cache invalidation and watching, including optional
 files that have not been created yet. Package imports prefer explicit virtual mounts before trying a symlink's real directory.
 
-When a source asset supplies a nested Rojo project, the compiler applies mount changes before compiling the
-owning project and its consumers. If resolution or compilation of the owner fails, it restores the previous copies.
-The compiler reserves `outDir/.rbxtsc-rojo` while tracking copies. This file records hashes of their relative paths
-and contents so a fresh build can remove deleted sources' copies while preserving manually edited configs.
-Keep it with the output between builds. If it is missing, cleanup conservatively retains discovered configs.
+Project-reference builds treat `outDir` as compiler-owned. Keep nested Rojo projects in the source tree. A build
+removes nested project files with no corresponding source, even if you edited the output or referenced it with
+`$path`. Cleanup preserves the deployment config selected for each project.
 
-On upgrade, the first successful build records existing copies that still have source files. If an earlier compiler
-left an invalid copy in the output, repair its source and remove that specific generated copy once. The compiler
-reads the existing deployment before it can determine which files to copy.
+The compiler applies mount changes before compiling the owning project and its consumers. If resolution or
+compilation of the owner fails, it restores the previous copies. If an older compiler left an invalid copy in
+the output, repair its source and remove that generated copy once so the compiler can read the deployment.
 
 Libraries shared by independent games should use package output, with a Rojo layout that supports their imports.
 Code compiled as a game contains paths specific to its deployment and cannot be mounted arbitrarily in another game.

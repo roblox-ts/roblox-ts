@@ -1,4 +1,3 @@
-import { createHash } from "crypto";
 import fs from "fs-extra";
 import path from "path";
 import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
@@ -88,6 +87,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 	const roots = getOutputRoots(project);
 	const files = new Map<string, string | undefined>();
 	const assets = new Map<string, { input: string; output: string }>();
+	const rojoChanges: ProjectOutputs["rojoChanges"] = new Map();
 
 	const translator = project.pathTranslator;
 	assert(translator);
@@ -143,20 +143,21 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 	for (const { data } of graph.projects.values()) {
 		if (data.rojoConfigPath) {
 			deploymentConfigs.add(projectPathKey(data.rojoConfigPath));
+			deploymentConfigs.add(projectPathKey(fs.realpathSync(data.rojoConfigPath)));
 		}
 	}
 
-	// the manifest never supplies paths to delete, only proof that a file is an unchanged copy
-	const manifestName = ".rbxtsc-rojo";
-	const manifest = path.join(translator.outDir, manifestName);
-	const currentCopies = new Array<string>();
-	const rojoChanges: ProjectOutputs["rojoChanges"] = new Map();
-	const fingerprint = (file: string, contents: string) =>
-		createHash("sha256")
-			.update(projectPathKey(path.relative(translator.outDir, file)))
-			.update("\0")
-			.update(contents)
-			.digest("hex");
+	// either the selected config or the output directory can be reached through a junction
+	const deploymentNames = new Set([...deploymentConfigs].map(file => path.basename(file)));
+	const isDeploymentOutput = (output: string) => {
+		const key = projectPathKey(output);
+		return (
+			deploymentConfigs.has(key) ||
+			(deploymentNames.has(path.basename(key)) &&
+				fs.existsSync(output) &&
+				deploymentConfigs.has(projectPathKey(fs.realpathSync(output))))
+		);
+	};
 
 	const walk = (input: string) => {
 		if (excluded.some(root => isPathDescendantOf(input, root)) || !fs.existsSync(input)) {
@@ -188,7 +189,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 			const output = translator.getOutputPath(input);
 			addOutput(output, input);
 			// a copied project can introduce other project files that the previous graph could not see
-			if (!isRojoProjectFile(output) && !deploymentConfigs.has(projectPathKey(output))) {
+			if (!isRojoProjectFile(output) && !isDeploymentOutput(output)) {
 				assets.set(projectPathKey(output), { input, output });
 				return;
 			}
@@ -200,7 +201,6 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 				throw new ProjectError(`Unable to read Rojo project "${input}": ${String(error)}`);
 			}
 
-			currentCopies.push(fingerprint(output, after));
 			const stat = fs.lstatSync(output, { throwIfNoEntry: false });
 			if (stat && !stat.isFile()) {
 				throw new ProjectError(`Cannot replace "${output}" with a copied Rojo project.`);
@@ -212,8 +212,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 		}
 	};
 
-	const sourceRoots = getRootDirs(project.config.options);
-	for (const root of sourceRoots) {
+	for (const root of getRootDirs(project.config.options)) {
 		walk(root);
 	}
 
@@ -231,25 +230,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 		files.set(projectPathKey(project.tsBuildInfoPath), undefined);
 	}
 
-	const stat = fs.lstatSync(manifest, { throwIfNoEntry: false });
-	const previous = stat?.isFile() ? fs.readFileSync(manifest, "utf8") : undefined;
-	const previousCopies = new Set(previous?.split("\n"));
-	if (currentCopies.length > 0) {
-		if (
-			(stat && !stat.isFile()) ||
-			files.has(projectPathKey(manifest)) ||
-			sourceRoots.some(root => fs.existsSync(path.join(root, manifestName)))
-		) {
-			throw new ProjectError(`"${manifest}" is reserved for tracking copied Rojo projects.`);
-		}
-		files.set(projectPathKey(manifest), undefined);
-		const current = currentCopies.join("\n");
-		if (current !== previous) {
-			rojoChanges.set(manifest, { before: previous, after: current });
-		}
-	}
-
-	// inspect the old outputs before changing mounts, including siblings hidden by a default project
+	// remove stale mounts before resolving imports, but defer ordinary cleanup until emit succeeds
 	const oldFiles = new Array<string>();
 	const directories = new Array<string>();
 	const visit = (directory: string) => {
@@ -267,17 +248,13 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 				continue;
 			}
 
-			const key = projectPathKey(output);
-			if (files.has(key) || deploymentConfigs.has(key)) {
+			if (files.has(projectPathKey(output)) || isDeploymentOutput(output)) {
 				continue;
 			}
 			if (!isRojoProjectFile(output)) {
 				oldFiles.push(output);
-			} else if (entry.isFile() && previousCopies.size > 0) {
-				const before = fs.readFileSync(output, "utf8");
-				if (previousCopies.has(fingerprint(output, before))) {
-					rojoChanges.set(output, { before, after: undefined });
-				}
+			} else if (entry.isFile() && isPathDescendantOf(output, translator.outDir)) {
+				rojoChanges.set(output, { before: fs.readFileSync(output, "utf8"), after: undefined });
 			}
 		}
 	};

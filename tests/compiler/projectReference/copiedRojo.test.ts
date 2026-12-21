@@ -21,18 +21,20 @@ beforeEach(() => {
 });
 afterEach(() => fixture.close());
 
-it("removes a copied project on a fresh build without removing a hand-maintained mount", () => {
-	fixture.rojo({ manual: { $path: "out/shared/manual.project.json" } });
-	fixture.json("out/shared/manual.project.json", { name: "manual", tree: { $className: "Folder" } });
+it("removes a copied project on a fresh build without writing extra files", () => {
 	mount("before");
 	expectSuccess(fixture.createBuild().build());
+	expect(fs.readdirSync(fixture.file("out/shared")).sort()).toEqual([
+		"default.project.json",
+		"value.d.ts",
+		"value.luau",
+	]);
 	expect(fixture.read("out/game/init.luau")).toContain('"shared", "before"');
 
 	fs.removeSync(fixture.file(source));
 	expectSuccess(fixture.createBuild().build());
 
 	expect(fs.existsSync(fixture.file(output))).toBe(false);
-	expect(fs.existsSync(fixture.file("out/shared/manual.project.json"))).toBe(true);
 	expect(fixture.read("out/game/init.luau")).toContain('"shared", "value").value');
 });
 
@@ -71,28 +73,43 @@ it("recovers and removes a nested project while watching", async () => {
 	}
 });
 
-it("keeps an output config that has been edited since the last copy", () => {
-	mount("before");
-	expectSuccess(fixture.createBuild().build());
+it("removes a referenced mount without a source only inside outDir", () => {
+	const config = fs.readJsonSync(fixture.file("shared/tsconfig.json"));
+	config.compilerOptions.declarationDir = "../declarations/shared";
+	fixture.json("shared/tsconfig.json", config);
 
-	fs.removeSync(fixture.file(source));
-	fixture.json(output, { name: "manual", tree: { $className: "Folder", custom: { $path: "value.luau" } } });
+	const manual = "declarations/shared/manual.project.json";
+	fixture.rojo({ extra: { $path: { optional: output } }, manual: { $path: manual } });
+	fixture.json(manual, { name: "manual", tree: { $className: "Folder" } });
+	fixture.json(output, { name: "stale", tree: { $className: "Folder", custom: { $path: "value.luau" } } });
+
 	expectSuccess(fixture.createBuild().build());
-	expect(fixture.read("out/game/init.luau")).toContain('"shared", "custom"');
+	expect(fs.existsSync(fixture.file(output))).toBe(false);
+	expect(fs.existsSync(fixture.file(manual))).toBe(true);
+	expect(fixture.read("out/game/init.luau")).toContain('"shared", "value").value');
 });
 
-it.each([".rbxtsc-rojo", ".rbxtsc-rojo/module.ts"])(
-	"rejects %s colliding with the copy manifest before writing output",
-	file => {
-		mount("nested");
-		fixture.write(`shared/src/${file}`, "export const asset = 1;");
+it.each([
+	["shared", "shared", "deploy.project.json"],
+	["shared", "linked", "deploy.project.json"],
+	["linked", "shared", "custom.json"],
+])("preserves a deployment when outDir is %s and the selected config is %s/%s", (outDir, directory, file) => {
+	const config = fs.readJsonSync(fixture.file("shared/tsconfig.json"));
+	config.compilerOptions.outDir = `../out/${outDir}`;
+	fixture.json("shared/tsconfig.json", config);
 
-		const result = fixture.createBuild().build();
-		expect(result.emitSkipped).toBe(true);
-		expect(result.diagnostics[0].messageText).toContain("reserved for tracking copied Rojo projects");
-		expect(fs.existsSync(fixture.file(output))).toBe(false);
-	},
-);
+	fixture.rojo({
+		include: { $path: "../../include" },
+		shared: { $path: `../${outDir}/value.luau` },
+		game: { $path: "../game" },
+	});
+	fs.moveSync(fixture.file("default.project.json"), fixture.file(`out/shared/${file}`));
+	fs.ensureSymlinkSync(fixture.file("out/shared"), fixture.file("out/linked"), "junction");
+
+	const rojo = fixture.file(`out/${directory}/${file}`);
+	expectSuccess(fixture.createBuild({ rojo }).build());
+	expect(fs.existsSync(rojo)).toBe(true);
+});
 
 it("resolves a library's own imports and its consumer's imports on the first build of each layout", () => {
 	fixture.write("shared/src/api.ts", 'import { value } from "./value"; export const result = value;');
@@ -136,28 +153,23 @@ it("discards new copies if the owning project cannot compile", () => {
 	fixture.write("shared/src/value.ts", "export const value: string = 1;");
 	expect(fixture.createBuild().build().emitSkipped).toBe(true);
 	expect(fs.existsSync(fixture.file(output))).toBe(false);
-	expect(fs.existsSync(fixture.file("out/shared/.rbxtsc-rojo"))).toBe(false);
 });
 
-it("keeps a sibling project hidden by a copied default project", () => {
-	fixture.json("out/shared/manual.project.json", { name: "manual", tree: { $className: "Folder" } });
+it("restores an edited orphan if its owner fails and removes it after repair", () => {
 	mount("before");
 	expectSuccess(fixture.createBuild().build());
-	expectSuccess(fixture.createBuild().build());
 	fs.removeSync(fixture.file(source));
-	expectSuccess(fixture.createBuild().build());
-	expect(fs.existsSync(fixture.file("out/shared/manual.project.json"))).toBe(true);
-});
+	fixture.json(output, { name: "edited", tree: { $className: "Folder", custom: { $path: "value.luau" } } });
+	const edited = fixture.read(output);
 
-it("reserves the manifest path only when tracking copies", () => {
-	fixture.write("shared/src/.rbxtsc-rojo/asset.txt", "asset");
-	expectSuccess(fixture.createBuild().build());
-	expectSuccess(fixture.createBuild().build());
+	fixture.write("shared/src/value.ts", "export const value: string = 1;");
+	expect(fixture.createBuild().build().emitSkipped).toBe(true);
+	expect(fixture.read(output)).toBe(edited);
 
-	mount("first");
-	const result = fixture.createBuild().build();
-	expect(result.diagnostics[0].messageText).toContain("reserved for tracking copied Rojo projects");
-	expect(fixture.read("out/shared/.rbxtsc-rojo/asset.txt")).toBe("asset");
+	fixture.write("shared/src/value.ts", "export const value = 2;");
+	expectSuccess(fixture.createBuild().build());
+	expect(fs.existsSync(fixture.file(output))).toBe(false);
+	expect(fixture.read("out/game/init.luau")).toContain('"shared", "value").value');
 });
 
 it("does not write through a symlink in place of a copied project", () => {
