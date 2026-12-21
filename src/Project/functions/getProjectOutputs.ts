@@ -8,6 +8,7 @@ import {
 	resolveProjectPath,
 } from "Project/classes/ProjectGraph";
 import { checkFileName } from "Project/functions/checkFileName";
+import { shouldCopyInclude } from "Project/functions/copyInclude";
 import { getIncludeFiles } from "Project/functions/getIncludeFiles";
 import { isRojoProjectFile } from "Project/functions/getRojoProject";
 import { transformDeclarationFile } from "Project/functions/transformDeclarationFile";
@@ -190,10 +191,19 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 		walk(root);
 	}
 
-	// runtimes can be placed inside an output directory, including at its root
+	// cleanup walks the output root's spelling even when includePath reaches it through a junction
+	const outputRoots = roots.map(root => ({ root, resolved: resolveProjectPath(root) }));
 	for (const project of graph.runtimeProjects) {
+		if (!shouldCopyInclude(project.data)) {
+			continue;
+		}
 		for (const { input, output } of getIncludeFiles(project.data.projectOptions)) {
-			addOutput(output, input);
+			const file = resolveProjectPath(output);
+			for (const { root, resolved } of outputRoots) {
+				if (isPathDescendantOf(file, resolved)) {
+					addOutput(path.join(root, path.relative(resolved, file)), input);
+				}
+			}
 		}
 	}
 

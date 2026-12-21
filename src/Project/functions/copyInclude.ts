@@ -4,12 +4,16 @@ import { LUA_EXT, LUAU_EXT, ProjectType } from "Shared/constants";
 import { ProjectData } from "Shared/types";
 import { benchmarkIfVerbose } from "Shared/util/benchmark";
 
-export function copyInclude(data: ProjectData) {
-	if (
+export function shouldCopyInclude(data: ProjectData) {
+	return (
 		!data.projectOptions.noInclude &&
 		data.projectOptions.type !== ProjectType.Package &&
 		!(data.projectOptions.type === undefined && data.isPackage)
-	) {
+	);
+}
+
+export function copyInclude(data: ProjectData) {
+	if (shouldCopyInclude(data)) {
 		benchmarkIfVerbose("copy include files", () => {
 			for (const { input, output } of getIncludeFiles(data.projectOptions)) {
 				if (input.endsWith(LUAU_EXT)) {

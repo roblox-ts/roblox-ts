@@ -159,6 +159,9 @@ Rojo file, and runtime folder. This supports an editor-only `tsconfig.json` grou
 Deployment options on the grouping root do not override those projects; other build options such as
 `--luau` still apply across the solution. Select `--rojo` explicitly to give a solution one shared deployment.
 
+With `--noInclude`, keep the externally supplied runtime folder (`includePath`) outside every project's
+`outDir` and `declarationDir`. The compiler can still copy its bundled runtime into an output directory.
+
 Rojo source-path validation checks compilation inputs, including imported files, rather than treating everything
 under a composite project's default `rootDir` as source. Output and runtime folders can be mounted inside that directory.
 Deployment configs beside the tsconfig are excluded from asset copying so they cannot change the output's Rojo tree.
