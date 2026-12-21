@@ -20,3 +20,51 @@ end
 return nil
 "
 `;
+
+exports[`applies for-of binding defaults before nested destructuring 1`] = `
+"for key, _binding, _binding_1 in iterator do
+	if _binding == nil then
+		_binding = { key }
+	end
+	local a = _binding[1]
+	if _binding_1 == nil then
+		_binding_1 = {
+			value = a,
+		}
+	end
+	local b = _binding_1.value
+	print(a, b)
+end
+return nil
+"
+`;
+
+exports[`declares only forward references before for-of binding defaults 1`] = `
+"for key, read, _binding in iterator do
+	local value
+	if read == nil then
+		read = function()
+			return value
+		end
+	end
+	if _binding == nil then
+		_binding = { key }
+	end
+	value = _binding[1]
+	print(read())
+end
+for key, read, _binding in iterator do
+	if read == nil then
+		read = function()
+			return key
+		end
+	end
+	if _binding == nil then
+		_binding = { read() }
+	end
+	local value = _binding[1]
+	print(value)
+end
+return nil
+"
+`;
