@@ -1,8 +1,8 @@
 # Working in roblox-ts
 
-roblox-ts compiles a supported subset of TypeScript into Luau for Roblox. Correct runtime behavior and readable,
-source-faithful Luau are both requirements. Users read the output when debugging; unnecessary temporaries and
-changes to literal spelling matter even when execution is equivalent.
+roblox-ts compiles a supported subset of TypeScript into Luau for Roblox. **Correctness comes first. Our north star
+is readable, idiomatic Luau that looks like a human wrote it.** Users debug the generated code, so keep it easy to
+trace back to the TypeScript source.
 
 ## Working agreements
 
@@ -18,6 +18,8 @@ changes to literal spelling matter even when execution is equivalent.
   before a risky refactor or rebase.
 - Keep changes focused. Extract shared logic where it has real callers. Avoid speculative abstractions, unrelated
   dependency upgrades, and incidental formatting changes.
+- Prefer information TypeScript already resolved at the use site. For example, two imports can reach the same
+  physical file through different symlinks, so the file alone cannot tell you which path the author imported.
 
 ## Finding the relevant code
 
@@ -39,13 +41,27 @@ Read the relevant callers, helpers, and tests when changing behavior. Trace a co
 through emitted Luau to runtime behavior. Prefer current implementation and configuration when older READMEs disagree.
 Use `package.json` for scripts and versions, `foreman.toml` for tool pins, and `.github/workflows/` for CI behavior.
 
-## Compiler quality and validation
+## Luau emit quality
 
-- Preserve source evaluation order, branch and loop placement of prerequisites, and Luau value counts. An identifier
-  can be mutable; parentheses and temporaries can be required for correctness. Preserve written string escapes through
-  the existing literal helpers. The compiler guide describes these contracts and their implementation entry points.
+- When changing or reviewing a transform, read the rendered Luau. Prefer direct expressions, native control flow,
+  and multiple assignment where they fit. Check what each extra local, wrapper, or flag accomplishes.
+- Preserve evaluation order, scope, control flow, and Luau value counts. Keep prerequisites in the right branch or
+  loop iteration. A temporary may protect a mutable read and parentheses may force a single result. Preserve written
+  string escapes through the existing literal helpers.
+- Compare the smallest failing example with a nearby case that already works. Check runtime behavior and exact
+  emit for both. In `<Box value={n}>{n++}</Box>`, the prop must see the old value of `n`. When the prop reads
+  a constant instead, [the JSX order tests](tests/compiler/jsx/order.test.ts) show how to keep the props table inline.
+
+## Validation
+
 - Prefer source-level runtime regressions in `tests/src/`, diagnostics for invalid source, and exact-emit snapshots
   in `tests/compiler/` for output quality. Add runtime assertions and snapshots when both behavior and emit can regress.
+- For behavior-preserving refactors, compile the same inputs on the base and revised compiler. Compare the emitted
+  Luau and diagnostics. Keep fixes for existing bugs separately reviewable.
+- When comparing compiler versions, isolate generated output and build-info caches per version. Test the normal
+  in-place upgrade separately before adding a workaround for a problem seen when switching versions back and forth.
+- For package compatibility, compare the published declarations and Luau with what a separately compiled consumer
+  expects. Distinguish potential type mismatches from failures reproduced at runtime.
 - For compiler or runtime behavior changes, build before focused validation, run focused regressions while iterating,
   then run `npm test` and `npm run eslint` on the final code. `npm test` includes the build, Jest, Rojo, and Lune stages.
 - The full test suite launches Node subprocesses for CLI, watch, and project-reference checks. In restricted agent
