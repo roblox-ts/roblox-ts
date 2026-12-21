@@ -167,7 +167,8 @@ files that have not been created yet. Package imports prefer explicit virtual mo
 
 Project-reference builds treat `outDir` as compiler-owned. Keep nested Rojo projects in the source tree. A build
 removes nested project files with no corresponding source, even if you edited the output or referenced it with
-`$path`. Cleanup preserves the deployment config selected for each project.
+`$path`. Keep the deployment config selected by `--rojo` or auto-discovery outside every project's
+`outDir` and `declarationDir` so a clean checkout can build without generated files.
 
 Keep symlinks and junctions out of `outDir` and `declarationDir`. Rojo can otherwise resolve imports through
 a link that cleanup removes. The output directory itself can be a junction to a dedicated output tree.

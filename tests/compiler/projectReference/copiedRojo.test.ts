@@ -93,22 +93,20 @@ it.each([
 	["shared", "shared", "deploy.project.json"],
 	["shared", "linked", "deploy.project.json"],
 	["linked", "shared", "custom.json"],
-])("preserves a deployment when outDir is %s and the selected config is %s/%s", (outDir, directory, file) => {
+])("rejects a deployment when outDir is %s and the selected config is %s/%s", (outDir, directory, file) => {
 	const config = fs.readJsonSync(fixture.file("shared/tsconfig.json"));
 	config.compilerOptions.outDir = `../out/${outDir}`;
 	fixture.json("shared/tsconfig.json", config);
 
-	fixture.rojo({
-		include: { $path: "../../include" },
-		shared: { $path: `../${outDir}/value.luau` },
-		game: { $path: "../game" },
-	});
 	fs.moveSync(fixture.file("default.project.json"), fixture.file(`out/shared/${file}`));
 	fs.ensureSymlinkSync(fixture.file("out/shared"), fixture.file("out/linked"), "junction");
 
 	const rojo = fixture.file(`out/${directory}/${file}`);
-	expectSuccess(fixture.createBuild({ rojo }).build());
+	expect(() => fixture.createBuild({ rojo })).toThrow(/selected Rojo project.*outside.*outDir/);
 	expect(fs.existsSync(rojo)).toBe(true);
+
+	fs.removeSync(rojo);
+	expect(() => fixture.createBuild({ rojo })).toThrow(/selected Rojo project.*outside.*outDir/);
 });
 
 it("resolves a library's own imports and its consumer's imports on the first build of each layout", () => {

@@ -133,26 +133,6 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 			.map(projectPathKey),
 	);
 
-	const deploymentConfigs = new Set<string>();
-	for (const { data } of graph.projects.values()) {
-		if (data.rojoConfigPath) {
-			deploymentConfigs.add(projectPathKey(data.rojoConfigPath));
-			deploymentConfigs.add(projectPathKey(fs.realpathSync(data.rojoConfigPath)));
-		}
-	}
-
-	// either the selected config or the output directory can be reached through a junction
-	const deploymentNames = new Set([...deploymentConfigs].map(file => path.basename(file)));
-	const isDeploymentOutput = (output: string) => {
-		const key = projectPathKey(output);
-		return (
-			deploymentConfigs.has(key) ||
-			(deploymentNames.has(path.basename(key)) &&
-				fs.existsSync(output) &&
-				deploymentConfigs.has(projectPathKey(fs.realpathSync(output))))
-		);
-	};
-
 	const walk = (input: string) => {
 		if (excluded.some(root => isPathDescendantOf(input, root)) || !fs.existsSync(input)) {
 			return;
@@ -183,7 +163,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 			const output = translator.getOutputPath(input);
 			addOutput(output, input);
 			// a copied project can introduce other project files that the previous graph could not see
-			if (!isRojoProjectFile(output) && !isDeploymentOutput(output)) {
+			if (!isRojoProjectFile(output)) {
 				assets.set(projectPathKey(output), { input, output });
 				return;
 			}
@@ -242,7 +222,7 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 				continue;
 			}
 
-			if (files.has(projectPathKey(output)) || isDeploymentOutput(output)) {
+			if (files.has(projectPathKey(output))) {
 				continue;
 			}
 			if (!isRojoProjectFile(output)) {

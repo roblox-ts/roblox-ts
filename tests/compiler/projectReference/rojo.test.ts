@@ -358,15 +358,10 @@ it.each([false, true])("settles after copying a nested project with CLI defaults
 });
 
 it("skips unchanged Rojo projects while retaining normal asset writes", () => {
-	const project = fixture.file("out/shared/custom.json");
-	const config = fs.readJsonSync(fixture.file("default.project.json"));
-	for (const name of ["include", "shared", "game"]) {
-		config.tree.ReplicatedStorage[name].$path = `../../${config.tree.ReplicatedStorage[name].$path}`;
-	}
-	fixture.json("shared/src/custom.json", config);
-	fs.copySync(fixture.file("shared/src/custom.json"), project);
+	const project = fixture.file("out/shared/nested.project.json");
+	fixture.json("shared/src/nested.project.json", { name: "nested", tree: { $className: "Folder" } });
 	fixture.json("shared/src/.project.json", { value: 1 });
-	const build = fixture.createBuild({ writeOnlyChanged: false, rojo: project });
+	const build = fixture.createBuild({ writeOnlyChanged: false });
 	expectSuccess(build.build());
 
 	const asset = fixture.file("out/shared/.project.json");
