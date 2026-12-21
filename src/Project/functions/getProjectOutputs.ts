@@ -1,6 +1,12 @@
 import fs from "fs-extra";
 import path from "path";
-import { ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
+import {
+	getOutputRoots,
+	ProjectGraph,
+	ProjectNode,
+	projectPathKey,
+	resolveProjectPath,
+} from "Project/classes/ProjectGraph";
 import { checkFileName } from "Project/functions/checkFileName";
 import { getIncludeFiles } from "Project/functions/getIncludeFiles";
 import { isRojoProjectFile } from "Project/functions/getRojoProject";
@@ -19,27 +25,15 @@ export interface ProjectOutputs {
 	assets: Map<string, { input: string; output: string }>;
 }
 
-export function getOutputRoots(project: ProjectNode) {
-	const roots = new Set<string>();
-	if (project.pathTranslator) {
-		roots.add(project.pathTranslator.outDir);
-		if (ts.getEmitDeclarations(project.config.options) && project.config.options.declarationDir) {
-			roots.add(path.normalize(project.config.options.declarationDir));
-		}
-	}
-
-	return [...roots];
-}
-
 export function validateProjectOutputs(graph: ProjectGraph) {
 	const owners = new Map<string, ProjectNode>();
 	const buildInfoOwners = new Map<string, ProjectNode>();
 	const sources = [...graph.projects.values()].flatMap(project =>
-		project.pathTranslator ? getRootDirs(project.config.options) : [],
+		project.pathTranslator ? getRootDirs(project.config.options).map(resolveProjectPath) : [],
 	);
 
 	for (const project of graph.projects.values()) {
-		for (const root of getOutputRoots(project)) {
+		for (const root of getOutputRoots(project).map(resolveProjectPath)) {
 			for (const source of sources) {
 				if (isPathDescendantOf(source, root)) {
 					throw new ProjectError(`Output directory "${root}" contains source directory "${source}".`);
@@ -61,7 +55,7 @@ export function validateProjectOutputs(graph: ProjectGraph) {
 			if (!buildInfoPath) {
 				continue;
 			}
-			const key = projectPathKey(buildInfoPath);
+			const key = resolveProjectPath(buildInfoPath);
 			if (buildInfoOwners.has(key)) {
 				throw new ProjectError(
 					`Multiple projects write "${buildInfoPath}". Set a unique tsBuildInfoFile for each project.`,
@@ -74,7 +68,7 @@ export function validateProjectOutputs(graph: ProjectGraph) {
 
 	for (const [buildInfoPath, project] of buildInfoOwners) {
 		for (const [root, owner] of owners) {
-			if (owner !== project && isPathDescendantOf(buildInfoPath, projectPathKey(root))) {
+			if (owner !== project && isPathDescendantOf(buildInfoPath, root)) {
 				throw new ProjectError(
 					`Build info "${buildInfoPath}" is inside another project's output directory "${root}".`,
 				);
@@ -292,7 +286,7 @@ export function syncProjectOutputs(outputs: ProjectOutputs, writeOnlyChanged: bo
 			continue;
 		}
 
-		fs.copySync(input, output);
+		fs.copySync(input, output, { dereference: true });
 	}
 
 	outputs.clean();

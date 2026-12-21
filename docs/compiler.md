@@ -169,6 +169,10 @@ Project-reference builds treat `outDir` as compiler-owned. Keep nested Rojo proj
 removes nested project files with no corresponding source, even if you edited the output or referenced it with
 `$path`. Cleanup preserves the deployment config selected for each project.
 
+Keep symlinks and junctions out of `outDir` and `declarationDir`. Rojo can otherwise resolve imports through
+a link that cleanup removes. The output directory itself can be a junction to a dedicated output tree.
+A source asset linked to a file is copied by value.
+
 The compiler applies mount changes before compiling the owning project and its consumers. If resolution or
 compilation of the owner fails, it restores the previous copies. If an older compiler left an invalid copy in
 the output, repair its source and remove that generated copy once so the compiler can read the deployment.

@@ -1,4 +1,5 @@
 import { PathTranslator } from "@roblox-ts/path-translator";
+import fs from "fs-extra";
 import path from "path";
 import { createProjectData } from "Project/functions/createProjectData";
 import { getParsedCommandLine } from "Project/functions/getParsedCommandLine";
@@ -6,6 +7,7 @@ import { getRojoProject } from "Project/functions/getRojoProject";
 import { parseProjectConfig } from "Project/functions/parseProjectConfig";
 import { DEFAULT_PROJECT_OPTIONS, ProjectType } from "Shared/constants";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
+import { ProjectError } from "Shared/errors/ProjectError";
 import { ProjectData, ProjectOptions } from "Shared/types";
 import { assert } from "Shared/util/assert";
 import { createTextDiagnostic } from "Shared/util/createTextDiagnostic";
@@ -27,10 +29,50 @@ export interface ProjectNode {
 	tsBuildInfoPath: string | undefined;
 }
 
+export function getOutputRoots(project: ProjectNode) {
+	const roots = new Set<string>();
+	if (project.pathTranslator) {
+		roots.add(project.pathTranslator.outDir);
+		if (ts.getEmitDeclarations(project.config.options) && project.config.options.declarationDir) {
+			roots.add(path.normalize(project.config.options.declarationDir));
+		}
+	}
+
+	return [...roots];
+}
+
+// resolve junctions even when the output or input has not been created yet
+export function resolveProjectPath(filePath: string): string {
+	const parent = path.dirname(filePath);
+	if (parent === filePath || fs.existsSync(filePath)) {
+		return projectPathKey(fs.realpathSync(filePath));
+	}
+	return path.join(resolveProjectPath(parent), projectPathKey(path.basename(filePath)));
+}
+
 function isPackageProject({ data }: Pick<ProjectNode, "data">) {
 	return (
 		data.projectOptions.type === ProjectType.Package || (data.projectOptions.type === undefined && data.isPackage)
 	);
+}
+
+// Rojo follows links during discovery, before output cleanup can remove them
+function checkOutputLinks(directory: string) {
+	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+		if (entry.name === ".git") {
+			continue;
+		}
+
+		const file = path.join(directory, entry.name);
+		if (entry.isSymbolicLink()) {
+			throw new ProjectError(
+				`Remove the symbolic link or junction "${file}" from the compiler output (outDir or declarationDir) before building.`,
+			);
+		}
+		if (entry.isDirectory()) {
+			checkOutputLinks(file);
+		}
+	}
 }
 
 export class ProjectGraph {
@@ -171,6 +213,14 @@ export class ProjectGraph {
 			: [...this.projects.values()].filter(project => project.pathTranslator !== undefined);
 
 		this.validateReferences();
+		for (const project of this.projects.values()) {
+			for (const directory of getOutputRoots(project)) {
+				if (fs.existsSync(directory)) {
+					checkOutputLinks(directory);
+				}
+			}
+		}
+
 		this.mapReferencePaths();
 		this.refreshRojoProjects();
 	}
