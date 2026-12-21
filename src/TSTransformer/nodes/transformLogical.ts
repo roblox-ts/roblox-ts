@@ -4,7 +4,6 @@ import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { createTruthinessChecks, willCreateTruthinessChecks } from "TSTransformer/util/createTruthinessChecks";
-import { binaryExpressionChain } from "TSTransformer/util/expressionChain";
 import { getKindName } from "TSTransformer/util/getKindName";
 import { isBooleanLiteralType, isPossiblyType } from "TSTransformer/util/types";
 import ts from "typescript";
@@ -16,176 +15,91 @@ interface LogicalChainItem {
 	inline: boolean;
 }
 
-/**
- * Splits `node` recursively by binary operator `operatorKind` into an Array<ts.Expression>
- *
- * i.e. using `&&` as our operator, `a && b && c` -> `[a, b, c]`
- */
+// split a left-associated chain such as a && b && c into operands in source order
 function flattenByOperator(node: ts.Expression, operatorKind: ts.SyntaxKind) {
 	const result = new Array<ts.Expression>();
 	while (ts.isBinaryExpression(node) && node.operatorToken.kind === operatorKind) {
-		result.unshift(node.right);
+		result.push(node.right);
 		node = node.left;
 	}
-	result.unshift(node);
-	return result;
+	result.push(node);
+	return result.reverse();
 }
 
-/**
- * Builds an Array<LogicalChainItem> using `splitBinaryChain` and
- * captures all of the prerequisite statements for each expression
- */
-function getLogicalChain(
-	state: TransformState,
-	binaryExp: ts.BinaryExpression,
-	binaryOperatorKind: ts.SyntaxKind,
-	enableInlining: boolean,
-): Array<LogicalChainItem> {
-	return flattenByOperator(binaryExp, binaryOperatorKind).map((node, index, array) => {
-		const type = state.getType(node);
-		const expressionPrereqs = new Prereqs();
-		const expression = transformExpression(state, expressionPrereqs, node);
-		let inline = false;
-		if (enableInlining) {
-			const willWrap = index < array.length - 1 && willCreateTruthinessChecks(type);
-			inline = luau.list.isEmpty(expressionPrereqs.statements) && !willWrap;
+function getLogicalChain(state: TransformState, node: ts.BinaryExpression, operator: "and" | "or" | undefined) {
+	const operands = flattenByOperator(node, node.operatorToken.kind);
+	const chain = new Array<LogicalChainItem>();
+
+	for (const [index, operand] of operands.entries()) {
+		const prereqs = new Prereqs();
+		const expression = transformExpression(state, prereqs, operand);
+
+		// the final operand only supplies a value, so it needs no truthiness check
+		const inline =
+			operator !== undefined &&
+			luau.list.isEmpty(prereqs.statements) &&
+			(index === operands.length - 1 || !willCreateTruthinessChecks(state.getType(operand)));
+		const previous = chain[chain.length - 1];
+		if (inline && previous?.inline) {
+			previous.expression = luau.binary(previous.expression, operator, expression);
+		} else {
+			chain.push({ node: operand, expression, statements: prereqs.statements, inline });
 		}
-		return { node, type, expression, statements: expressionPrereqs.statements, inline };
-	});
+	}
+
+	return chain;
 }
 
-/**
- * Recursively creates prerequisite statements for non-inlined expressions in a logical chain
- */
-function buildLogicalChainPrereqs(
-	state: TransformState,
-	prereqs: Prereqs,
-	chain: Array<LogicalChainItem>,
-	conditionId: luau.TemporaryIdentifier,
-	buildCondition: (prereqs: Prereqs, conditionId: luau.TemporaryIdentifier, node: ts.Expression) => luau.Expression,
-	index = 0,
-) {
-	const expInfo = chain[index];
-	prereqs.pushList(expInfo.statements);
-	if (index === 0) {
-		prereqs.push(
-			luau.create(luau.SyntaxKind.VariableDeclaration, {
-				left: conditionId,
-				right: expInfo.expression,
-			}),
-		);
-	} else {
-		prereqs.push(
-			luau.create(luau.SyntaxKind.Assignment, {
-				left: conditionId,
-				operator: "=",
-				right: expInfo.expression,
-			}),
-		);
+export function transformLogical(state: TransformState, prereqs: Prereqs, node: ts.BinaryExpression): luau.Expression {
+	const kind = node.operatorToken.kind;
+	const isAnd = kind === ts.SyntaxKind.AmpersandAmpersandToken;
+	const isOr = kind === ts.SyntaxKind.BarBarToken;
+	const isNullish = kind === ts.SyntaxKind.QuestionQuestionToken;
+	if (!isAnd && !isOr && !isNullish) {
+		assert(false, `Operator not implemented: ${getKindName(kind)}`);
 	}
-	if (index + 1 < chain.length) {
-		const condition = buildCondition(prereqs, conditionId, expInfo.node);
-		const branchPrereqs = new Prereqs();
-		buildLogicalChainPrereqs(state, branchPrereqs, chain, conditionId, buildCondition, index + 1);
-		prereqs.push(
+
+	// Luau's or would discard a valid false value on the left of ??
+	const canInline = !isNullish || !isPossiblyType(state.getType(node), isBooleanLiteralType(state, false));
+	const operator = isAnd ? "and" : "or";
+	const chain = getLogicalChain(state, node, canInline ? operator : undefined);
+	if (chain.length === 1) {
+		return chain[0].expression;
+	}
+
+	const first = chain[0];
+	prereqs.pushList(first.statements);
+	const result = prereqs.pushToVar(first.expression, "condition");
+
+	function appendBranch(scope: Prereqs, index: number) {
+		if (index === chain.length) {
+			return;
+		}
+
+		let condition: luau.Expression;
+		if (isNullish) {
+			condition = luau.binary(result, "==", luau.nil());
+		} else {
+			condition = createTruthinessChecks(state, scope, result, chain[index - 1].node);
+			if (isOr) {
+				condition = luau.unary("not", condition);
+			}
+		}
+
+		const item = chain[index];
+		const branch = new Prereqs();
+		branch.pushList(item.statements);
+		branch.push(luau.create(luau.SyntaxKind.Assignment, { left: result, operator: "=", right: item.expression }));
+		appendBranch(branch, index + 1);
+		scope.push(
 			luau.create(luau.SyntaxKind.IfStatement, {
 				condition,
-				statements: branchPrereqs.statements,
+				statements: branch.statements,
 				elseBody: luau.list.make(),
 			}),
 		);
 	}
-}
 
-/**
- * Merges any neighboring inline LogicalChainItems together, builds new expressions using `binaryOperator`
- *
- * i.e. using `and` as our operator,
- * ```TS
- * [{ expression: a, inline: true }, { expression: b, inline: true }, { expression: c, inline: false }]
- * ```
- * turns into
- * ```TS
- * [{ expression: a and b, inline: true }, { expression: c, inline: false }]
- * ```
- */
-function mergeInlineExpressions(chain: Array<LogicalChainItem>, binaryOperator: luau.BinaryOperator) {
-	for (let i = 0; i < chain.length; i++) {
-		const info = chain[i];
-		if (info.inline) {
-			const exps = [info.expression];
-			const j = i + 1;
-			while (j < chain.length && chain[j].inline) {
-				exps.push(chain[j].expression);
-				chain.splice(j, 1);
-			}
-			info.expression = binaryExpressionChain(exps, binaryOperator);
-		}
-	}
-}
-
-/**
- * Solves the simple case for `&&` / `||` where items can be inlined into `and` / `or` expressions.
- */
-function buildInlineConditionExpression(
-	state: TransformState,
-	prereqs: Prereqs,
-	node: ts.BinaryExpression,
-	tsBinaryOperator: ts.SyntaxKind,
-	luaBinaryOperator: luau.BinaryOperator,
-	buildCondition: (prereqs: Prereqs, conditionId: luau.TemporaryIdentifier, node: ts.Expression) => luau.Expression,
-) {
-	const chain = getLogicalChain(state, node, tsBinaryOperator, true);
-
-	mergeInlineExpressions(chain, luaBinaryOperator);
-
-	// single inline at the end, no temp variable needed
-	if (chain.length === 1 && chain[0].inline) {
-		return chain[0].expression;
-	}
-
-	const conditionId = luau.tempId("condition");
-	buildLogicalChainPrereqs(state, prereqs, chain, conditionId, buildCondition);
-	return conditionId;
-}
-
-export function transformLogical(state: TransformState, prereqs: Prereqs, node: ts.BinaryExpression): luau.Expression {
-	if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-		return buildInlineConditionExpression(
-			state,
-			prereqs,
-			node,
-			node.operatorToken.kind,
-			"and",
-			(prereqs, conditionId, node) => createTruthinessChecks(state, prereqs, conditionId, node),
-		);
-	} else if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
-		return buildInlineConditionExpression(
-			state,
-			prereqs,
-			node,
-			node.operatorToken.kind,
-			"or",
-			(prereqs, conditionId, node) =>
-				luau.unary("not", createTruthinessChecks(state, prereqs, conditionId, node)),
-		);
-	} else if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
-		const conditionBuilder = (prereqs: Prereqs, conditionId: luau.TemporaryIdentifier) =>
-			luau.binary(conditionId, "==", luau.nil());
-		if (!isPossiblyType(state.getType(node), isBooleanLiteralType(state, false))) {
-			return buildInlineConditionExpression(
-				state,
-				prereqs,
-				node,
-				node.operatorToken.kind,
-				"or",
-				conditionBuilder,
-			);
-		}
-		const chain = getLogicalChain(state, node, ts.SyntaxKind.QuestionQuestionToken, false);
-		const conditionId = luau.tempId("condition");
-		buildLogicalChainPrereqs(state, prereqs, chain, conditionId, conditionBuilder);
-		return conditionId;
-	}
-	assert(false, `Operator not implemented: ${getKindName(node.operatorToken.kind)}`);
+	appendBranch(prereqs, 1);
+	return result;
 }
