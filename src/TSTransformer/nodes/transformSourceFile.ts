@@ -7,6 +7,7 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformIdentifierDefined } from "TSTransformer/nodes/expressions/transformIdentifier";
 import { transformPropertyName } from "TSTransformer/nodes/transformPropertyName";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
+import { getLastNonCommentStatement } from "TSTransformer/util/getLastNonCommentStatement";
 import { getOriginalSymbolOfNode } from "TSTransformer/util/getOriginalSymbolOfNode";
 import { isSymbolMutable } from "TSTransformer/util/isSymbolMutable";
 import { isSymbolOfValue } from "TSTransformer/util/isSymbolOfValue";
@@ -201,13 +202,6 @@ function handleExports(
 			}),
 		);
 	}
-}
-
-function getLastNonCommentStatement(listNode?: luau.ListNode<luau.Statement>) {
-	while (listNode && luau.isComment(listNode.value)) {
-		listNode = listNode.prev;
-	}
-	return listNode;
 }
 
 /**
