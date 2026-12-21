@@ -68,3 +68,36 @@ end
 return nil
 "
 `;
+
+exports[`keeps wrapped for-of assignment targets equivalent to plain targets 1`] = `
+"local key = 0
+local i = 0
+for _binding, _binding_1 in map do
+	key = _binding
+	local _original = i
+	i += 1
+	values[_original + 1] = _binding_1
+	print(key)
+end
+return nil
+"
+`;
+
+exports[`tracks writes through wrapped for-of targets in closures 1`] = `
+"local target = { 0 }
+local function fallback()
+	for _binding in map do
+		target = _binding
+	end
+	return 1
+end
+for _, _binding in iterator do
+	local _exp = target
+	if _binding == nil then
+		_binding = fallback()
+	end
+	_exp[1] = _binding
+end
+return nil
+"
+`;

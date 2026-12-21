@@ -38,3 +38,42 @@ it("declares only forward references before for-of binding defaults", () => {
 
 	expect(output).toMatchSnapshot();
 });
+
+it("tracks writes through wrapped for-of targets in closures", () => {
+	const project = createTestProject();
+	function compile(target: string) {
+		return project.compileSource(`
+			declare const map: Map<number[], number>;
+			declare const iterator: IterableFunction<LuaTuple<[number, number?]>>;
+			let target = [0];
+			function fallback() {
+				for ([${target}] of map) {}
+				return 1;
+			}
+			for ([, target[0] = fallback()] of iterator) {}
+		`);
+	}
+
+	const plain = compile("target");
+	expect(compile("target as number[]")).toBe(plain);
+	expect(compile("target satisfies number[]")).toBe(plain);
+	expect(plain).toMatchSnapshot();
+});
+
+it("keeps wrapped for-of assignment targets equivalent to plain targets", () => {
+	const project = createTestProject();
+	function compile(targets: string) {
+		return project.compileSource(`
+			declare const map: Map<number, number>;
+			declare const values: number[];
+			let key = 0;
+			let i = 0;
+			for ([${targets}] of map) { print(key); }
+		`);
+	}
+
+	const plain = compile("key, values[i++]");
+	expect(compile("(key), (values[i++])")).toBe(plain);
+	expect(compile("key as number, values[i++]!")).toBe(plain);
+	expect(plain).toMatchSnapshot();
+});

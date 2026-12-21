@@ -17,6 +17,35 @@ export = () => {
 		expect(value).to.equal(42);
 	});
 
+	it("should assign parenthesized for-of targets once per entry", () => {
+		let key = 0;
+		let index = 0;
+		const values = new Array<number>();
+
+		// prettier-ignore
+		for ([(key), (values[index++])] of new Map([[1, 2]])) {
+			expect(key).to.equal(1);
+			expect(values[0]).to.equal(2);
+		}
+		expect(index).to.equal(1);
+	});
+
+	it("should preserve a destination across a wrapped for-of assignment in a callback", () => {
+		const first: Array<string | number> = ["before"];
+		const second: Array<string | number> = ["other"];
+		let target = first;
+		function fallback() {
+			for ([target as typeof first] of new Map([[second, 0]])) {}
+			return "fallback";
+		}
+
+		for ([, target[0] = fallback()] of string.gmatch("a", "(.)")) {}
+
+		expect(first[0]).to.equal("fallback");
+		expect(second[0]).to.equal("other");
+		expect(target).to.equal(second);
+	});
+
 	it("should support map constructor", () => {
 		const map = new Map([
 			["foo", 1],
