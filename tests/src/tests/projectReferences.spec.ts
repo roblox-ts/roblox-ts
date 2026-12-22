@@ -1,6 +1,7 @@
 import { add } from "../../projects/common/src/native";
 import config from "../../projects/external/config.json";
 import { add as addExternal } from "../../projects/external/helper";
+import { value as nestedValue } from "../../projects/external/nested";
 import { accumulate, common, Counter, NamedCounter } from "../../projects/shared/src";
 import type { Named } from "../../projects/shared/src";
 
@@ -8,6 +9,7 @@ export = () => {
 	it("loads JSON and handwritten Luau outside the source roots through Rojo", () => {
 		expect(config.value).to.equal(4);
 		expect(addExternal(config.value)).to.equal(9);
+		expect(nestedValue).to.equal(42);
 		expect(addFromReference(config.value)).to.equal(9);
 	});
 
