@@ -42,6 +42,87 @@ it("accepts rootDirs without rootDir", () => {
 	expectSuccess(fixture.createBuild().build());
 });
 
+it("reports invalid TypeScript options before planning rootDirs outputs", () => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src"], declarationMap: true });
+
+	const result = fixture.createBuild().build();
+	expect(result.emitSkipped).toBe(true);
+	expect(formatDiagnostics(result.diagnostics)).toContain("declarationMap");
+});
+
+it("includes imported sources outside rootDirs in the common output layout", () => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src"] });
+	fixture.json("default.project.json", { name: "game", tree: { $path: "out/game", Runtime: { $path: "include" } } });
+	fs.removeSync(fixture.file("game/src/index.ts"));
+	fixture.write("game/src/main.ts", 'export { value } from "../shared/used";');
+	fixture.write("game/shared/used.ts", "export const value = 42;");
+	fixture.write("game/src/asset.txt", "asset");
+	const build = fixture.createBuild();
+
+	expectSuccess(build.build());
+
+	expect(fixture.read("out/game/src/main.luau")).toContain(
+		'TS.import(script, script.Parent.Parent, "shared", "used").value',
+	);
+	expect(fixture.read("out/game/shared/used.luau")).toContain("local value = 42");
+	expect(fixture.read("out/game/src/asset.txt")).toBe("asset");
+
+	fixture.write("game/shared/used.ts", "export const value = 43;");
+	expectSuccess(build.build([fixture.file("game/shared/used.ts")]));
+	expect(fixture.read("out/game/shared/used.luau")).toContain("local value = 43");
+
+	fixture.write("game/src/main.ts", "export const value = 1;");
+	expectSuccess(build.build([fixture.file("game/src/main.ts")]));
+	expect(fixture.read("out/game/main.luau")).toContain("local value = 1");
+	expect(fixture.read("out/game/asset.txt")).toBe("asset");
+	expect(fs.existsSync(fixture.file("out/game/src"))).toBe(false);
+	expect(fs.existsSync(fixture.file("out/game/shared"))).toBe(false);
+});
+
+it("replaces overlapping outputs when rootDirs imports change the layout across builds", () => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src"] });
+	fixture.write("game/src/fixed.ts", "export const value = 11;");
+	fixture.write("game/src/src/fixed.ts", "export const value = 12;");
+	fixture.write("game/shared/used.ts", "export const value = 42;");
+	const build = fixture.createBuild();
+	expectSuccess(build.build());
+	expect(fixture.read("out/game/src/fixed.luau")).toContain("local value = 12");
+
+	fixture.write("game/src/index.ts", 'export { value } from "../shared/used";');
+	expectSuccess(build.build([fixture.file("game/src/index.ts")]));
+	expect(fixture.read("out/game/src/fixed.luau")).toContain("local value = 11");
+
+	fs.removeSync(fixture.file("game/src/index.ts"));
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/src/fixed.luau")).toContain("local value = 12");
+});
+
+it("keeps direct Rojo mounts outside rootDirs when imports widen the common source directory", () => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src"], resolveJsonModule: true });
+	fixture.rojo({ mounted: { $path: "game/external" } });
+	fixture.json("game/external/settings.json", { value: 1 });
+	fixture.write("game/external/helper.d.ts", "export declare const value: number;");
+	fixture.write("game/external/helper.luau", "return { value = 2 }");
+	fixture.write(
+		"game/src/index.ts",
+		`import settings from "../external/settings.json";
+		import { value } from "../external/helper";
+		export const result = settings.value + value;`,
+	);
+
+	const build = fixture.createBuild();
+	expectSuccess(build.build());
+	expect(fixture.read("out/game/init.luau")).toContain('"mounted", "settings"');
+
+	fixture.write("game/shared/used.ts", "export const value = 42;");
+	fixture.write("game/src/main.ts", 'export { value } from "../shared/used";');
+	expectSuccess(build.build([fixture.file("game/src/main.ts")]));
+
+	const output = fixture.read("out/game/src/init.luau");
+	expect(output).toContain('"mounted", "settings"');
+	expect(output).toContain('"mounted", "helper"');
+});
+
 it("keeps sibling rootDirs with a shared name prefix under their common output directory", () => {
 	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src", "src-extra"] });
 	fs.removeSync(fixture.file("game/src/index.ts"));

@@ -3,10 +3,12 @@ import path from "path";
 import { getOutputRoots, ProjectGraph, ProjectNode, projectPathKey } from "Project/classes/ProjectGraph";
 import { compileFiles } from "Project/functions/compileFiles";
 import { copyInclude } from "Project/functions/copyInclude";
+import { createPathTranslator } from "Project/functions/createPathTranslator";
 import { createProgramFactory } from "Project/functions/createProgramFactory";
 import { getChangedSourceFiles } from "Project/functions/getChangedSourceFiles";
 import { getProjectOutputs, syncProjectOutputs, validateProjectOutputs } from "Project/functions/getProjectOutputs";
 import { isRojoProjectFile } from "Project/functions/getRojoProject";
+import { createReadBuildProgramHost } from "Project/util/createReadBuildProgramHost";
 import { LogService } from "Shared/classes/LogService";
 import { DiagnosticError } from "Shared/errors/DiagnosticError";
 import { ProjectOptions } from "Shared/types";
@@ -278,12 +280,49 @@ export class ProjectBuild {
 	}
 
 	private buildProject(state: ProjectBuildState): ts.EmitResult {
-		const { data, config, pathTranslator } = state.project;
-		if (!pathTranslator) {
+		const { data, config } = state.project;
+		if (!state.project.pathTranslator) {
 			return { emitSkipped: false, diagnostics: [] };
 		}
 
 		LogService.writeLineIfVerbose(`Building project: ${data.tsConfigPath}`);
+
+		const createProgram = createProgramFactory(data, config.options, config.projectReferences);
+		let previous = state.builder;
+		const createBuilder = () => createProgram(config.fileNames, config.options, undefined, previous);
+
+		// with rootDirs, resolve imported sources before deciding where to stage assets and Rojo projects
+		let builder: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
+		let inputsChanged = false;
+		if (!config.options.rootDir) {
+			previous ??= ts.readBuilderProgram(config.options, createReadBuildProgramHost());
+			builder = createBuilder();
+			const program = builder.getProgram();
+
+			// TypeScript reports sources on different drives before we can compute a common ancestor
+			const diagnostics = program.getOptionsDiagnostics();
+			if (hasErrors(diagnostics)) {
+				return { emitSkipped: true, diagnostics };
+			}
+
+			// external JSON is mounted directly and must not move the compiled modules
+			const fileNames = program
+				.getSourceFiles()
+				.filter(file => !ts.isJsonSourceFile(file) && ts.sourceFileMayBeEmitted(file, program))
+				.map(file => file.fileName);
+			const sourceDir = ts.getCommonSourceDirectoryOfConfig(
+				{ ...config, fileNames },
+				!ts.sys.useCaseSensitiveFileNames,
+			);
+			state.project.pathTranslator = createPathTranslator(builder, data, sourceDir);
+
+			// a path in the previous layout can belong to a different source after an import is added or removed
+			const files = builder.state.fileInfos;
+			const oldFiles = previous?.state.fileInfos;
+			inputsChanged =
+				oldFiles !== undefined &&
+				(files.size !== oldFiles.size || [...files.keys()].some(file => !oldFiles.has(file)));
+		}
 
 		const outputs = getProjectOutputs(state.project, this.graph);
 		const applyChanges = (version: "before" | "after") => {
@@ -305,8 +344,9 @@ export class ProjectBuild {
 			// the resolver reads from disk and the builder includes the resolved configs in source hashes
 			applyChanges("after");
 
-			const createProgram = createProgramFactory(data, config.options, config.projectReferences);
-			const builder = createProgram(config.fileNames, config.options, undefined, state.builder);
+			if (!builder || outputs.rojoChanges.size > 0) {
+				builder = createBuilder();
+			}
 			const program = builder.getProgram();
 			outputs.addSourceFiles(program);
 
@@ -314,7 +354,7 @@ export class ProjectBuild {
 
 			const sourceFiles = new Set(getChangedSourceFiles(builder));
 			for (const [output, input] of outputs.files) {
-				if (input && !outputs.assets.has(output) && !fs.existsSync(output)) {
+				if (input && !outputs.assets.has(output) && (inputsChanged || !fs.existsSync(output))) {
 					const source = program.getSourceFile(input);
 					if (source && !source.isDeclarationFile && !ts.isJsonSourceFile(source)) {
 						sourceFiles.add(source);
@@ -323,7 +363,7 @@ export class ProjectBuild {
 			}
 
 			// compileFiles checks the rebound plugin output, which can differ from the original TypeScript
-			const result = compileFiles(program, data, pathTranslator, [...sourceFiles]);
+			const result = compileFiles(program, data, state.project.pathTranslator, [...sourceFiles]);
 			if (!result.emitSkipped) {
 				syncProjectOutputs(outputs, data.projectOptions.writeOnlyChanged, program);
 				state.builder = builder;
