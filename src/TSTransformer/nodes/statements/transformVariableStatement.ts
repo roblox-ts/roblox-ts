@@ -10,6 +10,7 @@ import { transformExpression } from "TSTransformer/nodes/expressions/transformEx
 import { transformIdentifierDefined } from "TSTransformer/nodes/expressions/transformIdentifier";
 import { transformInitializer } from "TSTransformer/nodes/transformInitializer";
 import { arrayBindingPatternContainsHoists } from "TSTransformer/util/arrayBindingPatternContainsHoists";
+import { arrayBindingPatternContainsMutableExports } from "TSTransformer/util/arrayBindingPatternContainsMutableExports";
 import { arrayLikeExpressionContainsSpread } from "TSTransformer/util/arrayLikeExpressionContainsSpread";
 import { objectAccessor } from "TSTransformer/util/binding/objectAccessor";
 import { transformBindingPattern } from "TSTransformer/util/binding/transformBindingPattern";
@@ -178,6 +179,8 @@ export function transformVariableDeclaration(
 				!luau.list.isEmpty(value.members) &&
 				// we can't localize multiple variables at the same time if any of them are hoisted
 				!arrayBindingPatternContainsHoists(state, name) &&
+				// mutable exports must be assigned to the exports table
+				!arrayBindingPatternContainsMutableExports(state, name) &&
 				!arrayLikeExpressionContainsSpread(name)
 			) {
 				luau.list.pushList(statements, transformOptimizedArrayBindingPattern(state, name, value.members));
