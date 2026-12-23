@@ -1,0 +1,20 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`assigns mutable exports when array destructuring a tuple or array literal 1`] = `
+"local exports = {}
+local _binding = { pair() }
+exports.a = _binding[1]
+exports.b = _binding[2]
+local _binding_1 = { 3, 4 }
+exports.c = _binding_1[1]
+exports.d = _binding_1[2]
+local _binding_2 = { 5, 6, 7 }
+exports.e = _binding_2[1]
+exports.f = _binding_2[3]
+local g, h = pair()
+local i, j = pair()
+exports.g = g
+exports.h = h
+return exports
+"
+`;
