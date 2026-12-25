@@ -86,4 +86,52 @@ export = () => {
 		}
 		test();
 	});
+
+	it("should initialize function declarations in a case block before selecting a case", () => {
+		function run(value: number) {
+			switch (value) {
+				case 1:
+					function helper() {
+						return "helper";
+					}
+				case 2:
+					return helper();
+			}
+			return "none";
+		}
+		expect(run(1)).to.equal("helper");
+		expect(run(2)).to.equal("helper");
+		expect(run(3)).to.equal("none");
+
+		function forward(value: number) {
+			switch (value) {
+				case 1:
+					return helper();
+				default:
+					function helper() {
+						return "helper";
+					}
+					return helper();
+			}
+		}
+		expect(forward(1)).to.equal("helper");
+		expect(forward(0)).to.equal("helper");
+	});
+
+	it("should capture clause bindings from function declarations in a case block", () => {
+		function run(value: number) {
+			switch (value) {
+				case 1:
+					let count: number | undefined = 10;
+					function helper() {
+						return count;
+					}
+					count = 20;
+				case 2:
+					return helper();
+			}
+		}
+		expect(run(1)).to.equal(20);
+		expect(run(2)).to.equal(undefined);
+	});
 };

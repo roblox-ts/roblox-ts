@@ -120,6 +120,8 @@ export class TransformState {
 		Array<ts.Identifier>
 	>();
 	public readonly isHoisted = new Map<ts.Symbol, boolean>();
+	// definitions of function declarations directly in a switch clause, relocated by the switch transform
+	public readonly clauseFunctionDefinitions = new Set<luau.Statement>();
 
 	private getTypeCache = new Map<ts.Node, ts.Type>();
 	public getType(node: ts.Node) {
