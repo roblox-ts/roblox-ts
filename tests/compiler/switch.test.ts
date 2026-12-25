@@ -115,3 +115,23 @@ it("keeps the fallthrough flag when a case falls into another case", () => {
 	expect(output).toContain("_fallthrough");
 	expect(output).toMatchSnapshot();
 });
+
+it("initializes function declarations in a case block before selecting a case", () => {
+	const output = createTestProject().compileSource(`
+		function run(value: number) {
+			switch (value) {
+				case 1:
+					let count: number | undefined = 10;
+					function helper() {
+						return count;
+					}
+					print(helper());
+				case 2:
+					return helper();
+				default:
+					return undefined;
+			}
+		}
+	`);
+	expect(output).toMatchSnapshot();
+});

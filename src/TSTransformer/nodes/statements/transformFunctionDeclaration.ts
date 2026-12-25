@@ -11,7 +11,7 @@ import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import { wrapStatementsAsGenerator } from "TSTransformer/util/wrapStatementsAsGenerator";
 import ts from "typescript";
 
-export function transformFunctionDeclaration(state: TransformState, node: ts.FunctionDeclaration) {
+function transformFunctionDeclarationInner(state: TransformState, node: ts.FunctionDeclaration) {
 	if (!node.body) {
 		return luau.list.make<luau.Statement>();
 	}
@@ -79,4 +79,14 @@ export function transformFunctionDeclaration(state: TransformState, node: ts.Fun
 			luau.create(luau.SyntaxKind.FunctionDeclaration, { localize, name, statements, parameters, hasDotDotDot }),
 		);
 	}
+}
+
+export function transformFunctionDeclaration(state: TransformState, node: ts.FunctionDeclaration) {
+	const statements = transformFunctionDeclarationInner(state, node);
+	if (node.name && (ts.isCaseClause(node.parent) || ts.isDefaultClause(node.parent))) {
+		for (const statement of luau.list.toArray(statements)) {
+			state.clauseFunctionDefinitions.add(statement);
+		}
+	}
+	return statements;
 }

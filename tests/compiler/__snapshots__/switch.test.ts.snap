@@ -79,6 +79,29 @@ return nil
 "
 `;
 
+exports[`initializes function declarations in a case block before selecting a case 1`] = `
+"local function run(value)
+	repeat
+		local _fallthrough = false
+		local helper, count
+		function helper()
+			return count
+		end
+		if value == 1 then
+			count = 10
+			print((helper()))
+			_fallthrough = true
+		end
+		if _fallthrough or value == 2 then
+			return helper()
+		end
+		return nil
+	until true
+end
+return nil
+"
+`;
+
 exports[`keeps the fallthrough flag when a case falls into another case 1`] = `
 "local function handle(value)
 	repeat
