@@ -222,6 +222,23 @@ export = () => {
 		expect(classify(3)).to.equal("default");
 	});
 
+	it("should preserve a constant operand when a shared case declaration shadows it", () => {
+		function foo(value: string) {
+			const key = value;
+			switch (key) {
+				case "a":
+					let key: string | undefined = "inner";
+				case "b":
+					return key;
+			}
+			return "none";
+		}
+
+		expect(foo("a")).to.equal("inner");
+		expect(foo("b")).to.equal(undefined);
+		expect(foo("c")).to.equal("none");
+	});
+
 	it("should preserve the operand when a shared case declaration shadows it", () => {
 		function classify(value: string) {
 			switch (value) {

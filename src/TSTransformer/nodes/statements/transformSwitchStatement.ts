@@ -8,17 +8,17 @@ import { expressionMightMutate } from "TSTransformer/util/expressionMightMutate"
 import { skipDownwards } from "TSTransformer/util/traversal";
 import ts from "typescript";
 
-function canCompareIdentifierDirectly(state: TransformState, node: ts.SwitchStatement, expression: luau.Expression) {
+function isOperandShadowed(state: TransformState, node: ts.SwitchStatement) {
 	const identifier = skipDownwards(node.expression);
-	if (!ts.isIdentifier(identifier) || !luau.isIdentifier(expression)) {
-		return false;
-	}
-
-	// declarations shared by case bodies can be hoisted ahead of their comparisons
-	if (
+	return (
+		ts.isIdentifier(identifier) &&
 		state.typeChecker.resolveName(identifier.text, node.caseBlock, ts.SymbolFlags.Value, false) !==
-		state.typeChecker.getSymbolAtLocation(identifier)
-	) {
+			state.typeChecker.getSymbolAtLocation(identifier)
+	);
+}
+
+function canCompareIdentifierDirectly(node: ts.SwitchStatement, expression: luau.Expression) {
+	if (!ts.isIdentifier(skipDownwards(node.expression)) || !luau.isIdentifier(expression)) {
 		return false;
 	}
 
@@ -164,8 +164,10 @@ export function transformSwitchStatement(state: TransformState, node: ts.SwitchS
 	const prereqs = new Prereqs();
 	const switchExpression = transformExpression(state, prereqs, node.expression);
 	const needsCapture =
-		expressionMightMutate(state, switchExpression, node.expression) &&
-		!canCompareIdentifierDirectly(state, node, switchExpression);
+		// declarations shared by case bodies can be hoisted ahead of their comparisons, even when the operand is constant
+		isOperandShadowed(state, node) ||
+		(expressionMightMutate(state, switchExpression, node.expression) &&
+			!canCompareIdentifierDirectly(node, switchExpression));
 	const expression = needsCapture
 		? prereqs.pushToVar(switchExpression, "exp")
 		: prereqs.pushToVarIfComplex(switchExpression, "exp");
