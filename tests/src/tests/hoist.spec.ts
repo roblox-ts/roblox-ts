@@ -74,6 +74,40 @@ export = () => {
 		test();
 	});
 
+	it("should preserve self-references and forward references in default parameter initializers", () => {
+		function selfReference(
+			read = () => {
+				const closure: () => unknown = () => closure;
+				return closure;
+			},
+		) {
+			return read();
+		}
+		const result = selfReference();
+		expect(result()).to.equal(result);
+
+		function forwardReference(
+			{ read } = {
+				read: () => {
+					const get = () => value;
+					const {
+						nested: [value],
+					} = { nested: [42] };
+					return get();
+				},
+			},
+		) {
+			return read();
+		}
+		expect(forwardReference()).to.equal(42);
+		expect(forwardReference({ read: () => 43 })).to.equal(43);
+
+		function ordinaryParameter(value: number, { nested: [other] }: { nested: [number] }) {
+			return (() => value + other)();
+		}
+		expect(ordinaryParameter(5, { nested: [6] })).to.equal(11);
+	});
+
 	it("should hoist classes", () => {
 		function test() {
 			const foo = new Foo();
