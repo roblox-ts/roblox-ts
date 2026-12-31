@@ -123,6 +123,35 @@ it("explains an unresolved alias in macro method declarations", () => {
 	);
 });
 
+it.each([true, false])("supports older Roblox types with vector present: %s", hasVector => {
+	const project = createTestProject();
+	const include = "/node_modules/@rbxts/types/include/";
+	const math = project.vfs.readFile(include + "macro_math.d.ts");
+	assert(math !== undefined);
+	project.vfs.writeFile(include + "macro_math.d.ts", math.replace(/declare interface vector \{[^}]*\}/, ""));
+	if (!hasVector) {
+		const roblox = project.vfs.readFile(include + "roblox.d.ts");
+		assert(roblox !== undefined);
+		project.vfs.writeFile(
+			include + "roblox.d.ts",
+			roblox.replace("interface vector {", "interface MissingVector {"),
+		);
+	}
+
+	const result = project.compileSource("declare const v: Vector3; export const sum = v.add(v);");
+	expect(result).toContain("local sum = v + v");
+	if (hasVector) {
+		expect(() => project.compileSource("declare const v: vector; v.add(v);")).toThrow(
+			"Property 'add' does not exist on type 'vector'",
+		);
+	}
+});
+
+it("lowers vector math when its declarations are available", () => {
+	const result = createTestProject().compileSource("declare const v: vector; export const sum = v.add(v);");
+	expect(result).toContain("local sum = v + v");
+});
+
 it("explains a missing macro method", () => {
 	const project = changeCompilerTypes("Array", source => source.replace("push(", "missingPush("));
 
