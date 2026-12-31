@@ -340,6 +340,16 @@ export const macroEvaluationCases = [
 		`,
 	},
 	{
+		name: "scalar calls in final and non-final positions",
+		source: `
+			declare const array: number[];
+			declare const p: Promise<number>;
+			array.push(p.expect());
+			const found = array.includes(p.expect());
+			const fromIndex = array.indexOf(p.expect(), 1);
+		`,
+	},
+	{
 		name: "single array insertion",
 		source: `
 			declare let array: number[];

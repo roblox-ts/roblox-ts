@@ -28,7 +28,16 @@ export function substitute<T extends luau.Node>(node: T, replacements: ReadonlyM
 		if (luau.isNode(value)) {
 			fields[key] = substitute(value, replacements);
 		} else if (luau.list.isList(value)) {
-			fields[key] = luau.list.make(...luau.list.toArray(value).map(child => substitute(child, replacements)));
+			const lastArgument = luau.isCall(node) ? node.args.tail?.value : undefined;
+			const children = luau.list.mapToArray(value, child => {
+				const result = substitute(child, replacements);
+				// inlining a call as the last argument must still pass exactly one value
+				if (child === lastArgument && !luau.isCall(child) && luau.isCall(result)) {
+					return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: result });
+				}
+				return result;
+			});
+			fields[key] = luau.list.make(...children);
 		}
 	}
 	const updated = luau.create(node.kind, fields as never) as T;
