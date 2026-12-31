@@ -79,6 +79,30 @@ return nil
 "
 `;
 
+exports[`hoists a same-case forward reference to the switch block 1`] = `
+"local function f(x)
+	local n = 1
+	repeat
+		local _fallthrough = false
+		local n
+		if x == 0 then
+			local read = function()
+				return n
+			end
+			n = 10
+			print(read())
+			_fallthrough = true
+		end
+		if _fallthrough or x == 2 then
+			n = 20
+		end
+	until true
+	return n
+end
+return nil
+"
+`;
+
 exports[`keeps the fallthrough flag when a case falls into another case 1`] = `
 "local function handle(value)
 	repeat

@@ -21,6 +21,24 @@ export = () => {
 		expect(read(1)()).to.equal(undefined);
 	});
 
+	it("should hoist forward references within a switch case to the switch block", () => {
+		function run(input: number) {
+			let value = 1;
+			const results = new Array<number>();
+			switch (input) {
+				case 0:
+					const read = () => value;
+					let value = 10;
+					results.push(read());
+				case 2:
+					value = 20;
+			}
+			return `${results.join(",")}:${value}`;
+		}
+
+		expect(run(0)).to.equal("10:1");
+	});
+
 	it("should hoist async functions referenced by earlier closures", () => {
 		function read() {
 			return value();

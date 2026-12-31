@@ -117,7 +117,9 @@ function checkIdentifierHoist(state: TransformState, node: ts.Identifier, symbol
 		}
 	}
 
-	getOrSetDefault(state.hoistsByStatement, sibling, () => new Array<ts.Identifier>()).push(node);
+	// a declaration directly in a switch case is scoped to the whole switch block, so it must be visible to later clauses
+	const hoistTarget = ts.isCaseClause(parent) ? parent : sibling;
+	getOrSetDefault(state.hoistsByStatement, hoistTarget, () => new Array<ts.Identifier>()).push(node);
 	state.isHoisted.set(symbol, true);
 
 	return;

@@ -80,6 +80,24 @@ it.each([
 	expect(output).toMatchSnapshot();
 });
 
+it("hoists a same-case forward reference to the switch block", () => {
+	const output = createTestProject().compileSource(`
+		function f(x: number) {
+			let n = 1;
+			switch (x) {
+				case 0:
+					const read = () => n;
+					let n = 10;
+					print(read());
+				case 2:
+					n = 20;
+			}
+			return n;
+		}
+	`);
+	expect(output).toMatchSnapshot();
+});
+
 it("omits the fallthrough flag when a case only falls into default", () => {
 	const output = createTestProject().compileSource(`
 		function handle(value: number) {
