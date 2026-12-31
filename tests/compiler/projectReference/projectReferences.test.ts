@@ -314,6 +314,21 @@ it.each([false, true])("maps external JSON and handwritten declarations through 
 	expect(fixture.read(`out/game/init.${luau ? "luau" : "lua"}`)).toContain('"external", "helper"');
 });
 
+it.each([false, true])("imports an external index.d.ts as the mounted module (luau=%s)", luau => {
+	const extension = luau ? "luau" : "lua";
+	fixture.project("game");
+	fixture.write("lib/index.d.ts", "export declare const value: number;");
+	fixture.write(`lib/init.${extension}`, "return { value = 42 }");
+	fixture.rojo({ library: { $path: "lib" } });
+	fixture.write("game/src/index.ts", 'import { value } from "../../lib"; print(value);');
+
+	expectSuccess(fixture.createBuild({ luau }).build());
+
+	expect(fixture.read(`out/game/init.${extension}`)).toContain(
+		'TS.import(script, game:GetService("ReplicatedStorage"), "library").value',
+	);
+});
+
 it("keeps server import restrictions across project references", () => {
 	fixture.project("shared");
 	fixture.project("game", ["shared"]);

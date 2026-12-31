@@ -228,8 +228,8 @@ export function getImportParts(state: TransformState, sourceFile: ts.SourceFile,
 		if (referencePath === undefined && !isPathDescendantOf(virtualPath, state.pathTranslator.rootDir)) {
 			// hand-written declarations and JSON outside the source roots describe files mapped directly by Rojo
 			if (ts.isDeclarationFileName(virtualPath)) {
-				moduleOutPath =
-					virtualPath.slice(0, -".d.ts".length) + (state.data.projectOptions.luau ? ".luau" : ".lua");
+				// translate index.d.ts to init without moving the module into outDir
+				moduleOutPath = state.pathTranslator.getImportPath(virtualPath, /* isNodeModule */ true);
 			} else {
 				// TypeScript rejects non-declaration source files outside rootDir before this transform
 				assert(ts.isJsonSourceFile(moduleFile));
