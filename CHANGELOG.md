@@ -64,10 +64,10 @@
 - The CLI now requires Node.js `^20.19.0 || ^22.12.0 || >=23` due to the yargs update ([#2935][2935])
 - The compiler now requires `@rbxts/types` 1.0.950+, even if your project doesn't use the new `vector` math macros ([#2916][2916])
 - The TypeScript update includes new diagnostics and type-checking changes: [5.6](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html), [5.7](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-7.html), [5.8](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-8.html), and [5.9](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html)
-	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3
-- Update the compiler and its declarations together with `npm install -D roblox-ts@3.1.0 @rbxts/compiler-types@compiler-3.1.0`
+	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3. Check which TypeScript version each plugin loads
+- Update the compiler and both type packages together with `npm install -D roblox-ts@3.1.0 @rbxts/compiler-types@compiler-3.1.0 @rbxts/types@latest`
 	- `^3.0.0` accepts the new compiler, but `^3.0.0-types.0` excludes the new compiler types
-	- check which TypeScript version each transformer plugin loads, especially plugins with their own TypeScript dependency
+	- if `MacroManager` cannot find `vector` or `vector.add`, update `@rbxts/types` even if the error mentions `@rbxts/compiler-types`
 - Give each build its own `outDir`, `declarationDir` and `tsBuildInfoFile` ([#3041][3041], [#3191][3191])
 	- the compiler can delete files it did not generate, including output from another config
 	- move hand-written files to your source tree before building and list imported source folders in `rootDirs` or `include`
