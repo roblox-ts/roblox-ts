@@ -138,6 +138,8 @@ it.each([
 it.each([
 	["U", "Promise<Result | U>"],
 	["U, T extends Promise<Result> | U", "T"],
+	["U, T extends Result | U", "Promise<T>"],
+	["U, T extends Promise<Result> | U", "Promise<T>"],
 ])("preserves explicit alternatives alongside an unconstrained type in <%s>", (parameters, type) => {
 	const read = (result: string) => `
 		type Result = ${result};
@@ -145,6 +147,14 @@ it.each([
 	`;
 	expectDiagnostic(read("Pair"), errors.noAwaitLuaTuple);
 	project.compileSource(prelude + read("Row"));
+});
+
+it("terminates when a generic constraint refers back to the same Promise", () => {
+	project.compileSource(`
+		async function read<U, T extends Promise<T> | U>(p: Promise<T>) {
+			const row = await p;
+		}
+	`);
 });
 
 it("allows discarded awaits, multiple returns from expect and ordinary tuple tables", () => {

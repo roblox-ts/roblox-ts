@@ -23,23 +23,35 @@ function isResultUnused(node: ts.Expression): boolean {
 }
 
 export function transformAwaitExpression(state: TransformState, prereqs: Prereqs, node: ts.AwaitExpression) {
+	const checker = state.typeChecker;
+
 	function someAlternative(type: ts.Type, check: (type: ts.Type) => boolean): boolean {
 		// the base constraint of Pair | Awaited<U> can be unknown, hiding the explicit Pair
 		if (type.isUnion()) {
 			return type.types.some(part => someAlternative(part, check));
 		}
 
-		const declared =
-			type.isTypeParameter() && type.symbol?.declarations?.find(ts.isTypeParameterDeclaration)?.constraint;
-		const constraint = declared ? state.typeChecker.getTypeFromTypeNode(declared) : type.getConstraint();
+		const parameter =
+			type.isTypeParameter() &&
+			type.symbol &&
+			ts.getDeclarationOfKind<ts.TypeParameterDeclaration>(type.symbol, ts.SyntaxKind.TypeParameter);
+		const constraint =
+			parameter && parameter.constraint
+				? checker.getTypeFromTypeNode(parameter.constraint)
+				: type.getConstraint();
 		return constraint && constraint !== type ? someAlternative(constraint, check) : check(type);
 	}
 
-	// TS.await keeps only the first resolved value, but passes non-Promises through unchanged
+	// inspect each resolved type before Awaited<T> can hide its constraint
 	const tuple = isLuaTupleType(state);
-	function resolvesTuple(type: ts.Type) {
-		const result = state.typeChecker.getAwaitedType(type);
-		return result !== undefined && result !== type && someAlternative(result, tuple);
+	const seen = new Set<ts.Type>();
+	function resolvesTuple(type: ts.Type): boolean {
+		const result = checker.getPromisedTypeOfPromise(type);
+		if (!result || seen.has(result)) {
+			return false;
+		}
+		seen.add(result);
+		return someAlternative(result, part => tuple(part) || resolvesTuple(part));
 	}
 
 	if (!isResultUnused(node) && someAlternative(state.getType(node.expression), resolvesTuple)) {
