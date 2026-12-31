@@ -31,6 +31,7 @@ function createReturn(state: TransformState, node: ts.Node, expression: luau.Exp
 export function transformReturnStatementInner(
 	state: TransformState,
 	returnExp: ts.Expression,
+	returnNode: ts.Node = returnExp,
 ): luau.List<luau.Statement> {
 	const result = luau.list.make<luau.Statement>();
 	const prereqs = new Prereqs();
@@ -66,7 +67,7 @@ export function transformReturnStatementInner(
 	}
 
 	luau.list.pushList(result, prereqs.statements);
-	luau.list.push(result, createReturn(state, returnExp, expression));
+	luau.list.push(result, createReturn(state, returnNode, expression));
 	return result;
 }
 
@@ -74,5 +75,5 @@ export function transformReturnStatement(state: TransformState, node: ts.ReturnS
 	if (!node.expression) {
 		return luau.list.make(createReturn(state, node, luau.nil()));
 	}
-	return transformReturnStatementInner(state, node.expression);
+	return transformReturnStatementInner(state, node.expression, node);
 }
