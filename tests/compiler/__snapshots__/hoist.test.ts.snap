@@ -1,0 +1,49 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`hoists local bindings in parameter default initializers without hoisting parameters 1`] = `
+"local function selfReference(read)
+	if read == nil then
+		read = function()
+			local closure
+			closure = function()
+				return closure
+			end
+			return closure
+		end
+	end
+	return read()
+end
+local function forwardReference(_param)
+	if _param == nil then
+		_param = {
+			read = function()
+				local value
+				local get = function()
+					return value
+				end
+				local _binding = {
+					nested = { 42 },
+				}
+				local _binding_1 = _binding.nested
+				value = _binding_1[1]
+				return get()
+			end,
+		}
+	end
+	local read = _param.read
+	return read()
+end
+local function ordinaryParameter(value, _param)
+	local _binding = _param.nested
+	local other = _binding[1]
+	return (function()
+		return value + other
+	end)()
+end
+local result = selfReference()
+print(result() == result, forwardReference(), ordinaryParameter(5, {
+	nested = { 6 },
+}))
+return nil
+"
+`;

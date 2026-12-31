@@ -63,8 +63,16 @@ function checkIdentifierHoist(state: TransformState, node: ts.Identifier, symbol
 
 	const declaration = symbol.valueDeclaration ?? getDeclarationFromImport(symbol);
 
-	// parameters cannot be hoisted
-	if (!declaration || getAncestor(declaration, ts.isParameter) || ts.isShorthandPropertyAssignment(declaration)) {
+	if (!declaration || ts.isShorthandPropertyAssignment(declaration)) {
+		return;
+	}
+
+	// Only parameter bindings are exempt, not locals in a parameter's default initializer.
+	let binding: ts.Node = declaration;
+	while (ts.isBindingElement(binding)) {
+		binding = binding.parent.parent;
+	}
+	if (ts.isParameter(binding)) {
 		return;
 	}
 
