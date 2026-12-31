@@ -127,7 +127,8 @@ it("explains a missing macro method", () => {
 	const project = changeCompilerTypes("Array", source => source.replace("push(", "missingPush("));
 
 	expect(() => project.compileSource("export const value = 1;")).toThrow(
-		"MacroManager could not find method for Array.push",
+		"MacroManager could not find method for Array.push\n" +
+			"Check that @rbxts/compiler-types matches your compiler and @rbxts/types is up to date.",
 	);
 });
 

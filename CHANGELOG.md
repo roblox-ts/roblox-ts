@@ -67,7 +67,7 @@
 	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3. Check which TypeScript version each plugin loads
 - Update the compiler and both type packages together with `npm install -D roblox-ts@3.1.0 @rbxts/compiler-types@compiler-3.1.0 @rbxts/types@latest`
 	- `^3.0.0` accepts the new compiler, but `^3.0.0-types.0` excludes the new compiler types
-	- if `MacroManager` cannot find `vector` or `vector.add`, update `@rbxts/types` even if the error mentions `@rbxts/compiler-types`
+	- if `MacroManager` cannot find `vector` or `vector.add`, update `@rbxts/types`
 - Give each build its own `outDir`, `declarationDir` and `tsBuildInfoFile` ([#3041][3041], [#3191][3191])
 	- the compiler can delete files it did not generate, including output from another config
 	- move hand-written files to your source tree before building and list imported source folders in `rootDirs` or `include`
