@@ -39,9 +39,9 @@ export = () => {
 			return stored;
 		}
 
-		const pair = $tuple(7, 8);
-		expect(read(pair).expect()[1]).to.equal(8);
-		expect(read(read(pair)).expect()[1]).to.equal(8);
+		const pair = () => $tuple(7, 8);
+		expect(read(pair()).expect()[1]).to.equal(8);
+		expect(read(read(pair())).expect()[1]).to.equal(8);
 	});
 
 	it("should preserve zero returns, trailing nils and rejections across await", () => {
