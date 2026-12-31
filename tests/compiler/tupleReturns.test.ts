@@ -110,6 +110,74 @@ function expectDiagnostic(source: string, expected: DiagnosticFactory) {
 }
 
 it.each([
+	["storing", "const value = await p;"],
+	["destructuring", "const [a, b] = await p;"],
+	["indexing", "const second = (await p)[1];"],
+	["testing", "if (await p) {}"],
+	["using a conditional result", "const value = flag ? await p : undefined;"],
+	["using a logical result", "const value = flag && await p;"],
+	["awaiting an optional Promise", "const value = await (flag ? p : undefined);"],
+	["awaiting a mixed result", "const value = await mixed;"],
+])("rejects %s when a Promise resolves with a LuaTuple", (_, body) => {
+	expectDiagnostic(
+		`async function read(p: Promise<Pair>, mixed: Promise<Pair | undefined>, flag: boolean) { ${body} }`,
+		errors.noAwaitLuaTuple,
+	);
+});
+
+it.each([
+	["T extends Promise<Pair> | undefined", "T"],
+	["T extends Pair | undefined", "Promise<T>"],
+])("checks the constraint of %s when awaiting a generic", (parameter, type) => {
+	expectDiagnostic(
+		`async function read<${parameter}>(p: ${type}) { const row = await p; if (row) print(row[1]); }`,
+		errors.noAwaitLuaTuple,
+	);
+});
+
+it.each([
+	["U", "Promise<Result | U>"],
+	["U, T extends Promise<Result> | U", "T"],
+	["U, T extends Result | U", "Promise<T>"],
+	["U, T extends Promise<Result> | U", "Promise<T>"],
+])("preserves explicit alternatives alongside an unconstrained type in <%s>", (parameters, type) => {
+	const read = (result: string) => `
+		type Result = ${result};
+		async function read<${parameters}>(p: ${type}) { const row = await p; }
+	`;
+	expectDiagnostic(read("Pair"), errors.noAwaitLuaTuple);
+	project.compileSource(prelude + read("Row"));
+});
+
+it("bounds both repeated and expanding Promise constraints", () => {
+	project.compileSource(`
+		type Chain<X> = Promise<X | Chain<[X]> | Chain<{ next: X }>>;
+		async function expand<U, T extends Chain<number> | U>(p: Promise<T>) {
+			const row = await p;
+		}
+		async function read<U, T extends Promise<T> | U>(p: Promise<T>) {
+			const row = await p;
+		}
+	`);
+});
+
+it("allows discarded awaits, multiple returns from expect and ordinary tuple tables", () => {
+	const output = project.compileSource(`${prelude}
+		async function read<T extends Promise<Row>>(p: Promise<Pair>, row: T, flag: boolean) {
+			await p;
+			void (await p as Pair);
+			flag && (print(), await p);
+			flag ? await p : await row;
+			const [a, b] = p.expect();
+			const [c, d] = await row;
+			const [e, f] = await pair();
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it.each([
 	["an inferred type argument", "capture(pair());"],
 	["an explicit type argument", "capture<Pair>(pair());"],
 	["a specialized function", "const fn = capture<Pair>;"],
