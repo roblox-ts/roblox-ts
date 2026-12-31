@@ -135,6 +135,18 @@ it.each([
 	);
 });
 
+it.each([
+	["U", "Promise<Result | U>"],
+	["U, T extends Promise<Result> | U", "T"],
+])("preserves explicit alternatives alongside an unconstrained type in <%s>", (parameters, type) => {
+	const read = (result: string) => `
+		type Result = ${result};
+		async function read<${parameters}>(p: ${type}) { const row = await p; }
+	`;
+	expectDiagnostic(read("Pair"), errors.noAwaitLuaTuple);
+	project.compileSource(prelude + read("Row"));
+});
+
 it("allows discarded awaits, multiple returns from expect and ordinary tuple tables", () => {
 	const output = project.compileSource(`${prelude}
 		async function read<T extends Promise<Row>>(p: Promise<Pair>, row: T, flag: boolean) {

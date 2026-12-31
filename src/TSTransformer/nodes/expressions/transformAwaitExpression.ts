@@ -23,10 +23,16 @@ function isResultUnused(node: ts.Expression): boolean {
 }
 
 export function transformAwaitExpression(state: TransformState, prereqs: Prereqs, node: ts.AwaitExpression) {
-	// a generic can hide a union on either side of the Promise
-	function someAlternative(type: ts.Type, check: (type: ts.Type) => boolean) {
-		const constraint = state.typeChecker.getBaseConstraintOfType(type) ?? type;
-		return constraint.isUnion() ? constraint.types.some(check) : check(constraint);
+	function someAlternative(type: ts.Type, check: (type: ts.Type) => boolean): boolean {
+		// the base constraint of Pair | Awaited<U> can be unknown, hiding the explicit Pair
+		if (type.isUnion()) {
+			return type.types.some(part => someAlternative(part, check));
+		}
+
+		const declared =
+			type.isTypeParameter() && type.symbol?.declarations?.find(ts.isTypeParameterDeclaration)?.constraint;
+		const constraint = declared ? state.typeChecker.getTypeFromTypeNode(declared) : type.getConstraint();
+		return constraint && constraint !== type ? someAlternative(constraint, check) : check(type);
 	}
 
 	// TS.await keeps only the first resolved value, but passes non-Promises through unchanged

@@ -69,7 +69,7 @@
 		-const rows = values.map(n => pair(n));
 		+const rows = values.map((n): [number, number] => pair(n));
 		```
-- Using the result of `await` on a `Promise<LuaTuple<T>>` now reports an error because `await` keeps only the first value
+- Using the result of `await` on a `Promise<LuaTuple<T>>` now reports an error because `await` keeps only the first value ([#3215][3215])
 	- use `.expect()` for multiple returns or resolve one ordinary tuple, e.g. `Promise<[number, number]>`
 	- `await promise;` still works when you only need to wait for completion
 - Mixing `LuaTuple` and single values in a function's return type now reports an error ([#3163][3163])
@@ -843,4 +843,5 @@ Changes prior to 1.0.0-beta.0 have been removed from this page since the entire 
 [3101]: https://github.com/roblox-ts/roblox-ts/pull/3101
 [3163]: https://github.com/roblox-ts/roblox-ts/pull/3163
 [3167]: https://github.com/roblox-ts/roblox-ts/pull/3167
+[3215]: https://github.com/roblox-ts/roblox-ts/pull/3215
 [roblox-ts/luau-ast#483]: https://github.com/roblox-ts/luau-ast/pull/483
