@@ -1,12 +1,89 @@
 import luau from "@roblox-ts/luau-ast";
+import { assert } from "Shared/util/assert";
 import { TransformState } from "TSTransformer";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
+import { transformIdentifierDefined } from "TSTransformer/nodes/expressions/transformIdentifier";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { createHoistDeclaration } from "TSTransformer/util/createHoistDeclaration";
 import { expressionMightMutate } from "TSTransformer/util/expressionMightMutate";
-import { skipDownwards } from "TSTransformer/util/traversal";
+import { getAncestor, skipDownwards } from "TSTransformer/util/traversal";
+import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
 import ts from "typescript";
+
+// function declarations in a case block are initialized when the block is entered, before any
+// case is selected, so they cannot be emitted inside the clause that declares them
+function getClauseFunctionDeclarations(node: ts.SwitchStatement) {
+	return node.caseBlock.clauses.flatMap(clause =>
+		clause.statements.filter(
+			(statement): statement is ts.FunctionDeclaration =>
+				ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name !== undefined,
+		),
+	);
+}
+
+// bindings declared in a clause and captured by one of those functions must be declared before
+// the function definition, or the closure would read a global instead of the clause binding
+function collectSwitchHoists(
+	state: TransformState,
+	node: ts.SwitchStatement,
+	functionDeclarations: Array<ts.FunctionDeclaration>,
+) {
+	const hoists = new Map<ts.Symbol, ts.Identifier>();
+	const addHoist = (identifier: ts.Identifier) => {
+		const symbol = state.typeChecker.getSymbolAtLocation(identifier);
+		if (symbol && !hoists.has(symbol)) {
+			hoists.set(symbol, identifier);
+			state.isHoisted.set(symbol, true);
+		}
+	};
+
+	for (const declaration of functionDeclarations) {
+		assert(declaration.name);
+		addHoist(declaration.name);
+	}
+
+	const clauses = new Set<ts.Node>(node.caseBlock.clauses);
+	const visit = (child: ts.Node) => {
+		if (ts.isIdentifier(child)) {
+			const symbol = state.typeChecker.getSymbolAtLocation(child);
+			const declaration = symbol?.valueDeclaration;
+			if (declaration && !ts.isParameter(declaration)) {
+				const statement = getAncestor(declaration, ts.isStatement);
+				if (
+					statement &&
+					clauses.has(statement.parent) &&
+					!(ts.isFunctionDeclaration(statement) && statement.body === undefined)
+				) {
+					addHoist(child);
+				}
+			}
+		}
+		ts.forEachChild(child, visit);
+	};
+	for (const declaration of functionDeclarations) {
+		assert(declaration.body);
+		visit(declaration.body);
+	}
+
+	return hoists;
+}
+
+function extractFunctionDeclarations(
+	state: TransformState,
+	statements: luau.List<luau.Statement>,
+	definitions: Array<luau.Statement>,
+) {
+	const remaining = luau.list.make<luau.Statement>();
+	for (const statement of luau.list.toArray(statements)) {
+		if (state.clauseFunctionDefinitions.delete(statement)) {
+			definitions.push(luau.isFunctionDeclaration(statement) ? { ...statement, localize: false } : statement);
+		} else {
+			luau.list.push(remaining, statement);
+		}
+	}
+	return remaining;
+}
 
 function canCompareIdentifierDirectly(state: TransformState, node: ts.SwitchStatement, expression: luau.Expression) {
 	const identifier = skipDownwards(node.expression);
@@ -108,6 +185,7 @@ function transformCaseClause(
 	fallThroughFlagId: luau.TemporaryIdentifier,
 	canFallThroughTo: boolean,
 	shouldUpdateFallThroughFlag: boolean,
+	functionDefinitions: Array<luau.Statement>,
 ) {
 	const { condition, prereqStatements } = transformCaseClauseExpression(
 		state,
@@ -119,10 +197,11 @@ function transformCaseClause(
 
 	const nonEmptyStatements = node.statements.filter(v => !ts.isEmptyStatement(v));
 	const firstStatement = nonEmptyStatements[0];
-	const statements =
+	const transformedStatements =
 		nonEmptyStatements.length === 1 && ts.isBlock(firstStatement)
 			? transformStatementList(state, firstStatement, firstStatement.statements)
 			: transformStatementList(state, node, node.statements);
+	const statements = extractFunctionDeclarations(state, transformedStatements, functionDefinitions);
 
 	const canFallThroughFrom = statements.tail === undefined || !luau.isFinalStatement(statements.tail.value);
 	if (canFallThroughFrom && shouldUpdateFallThroughFlag) {
@@ -174,6 +253,10 @@ export function transformSwitchStatement(state: TransformState, node: ts.SwitchS
 
 	let isFallThroughFlagNeeded = false;
 
+	const functionDeclarations = getClauseFunctionDeclarations(node);
+	const switchHoists = collectSwitchHoists(state, node, functionDeclarations);
+	const functionDefinitions = new Array<luau.Statement>();
+
 	const statements = luau.list.make<luau.Statement>();
 	let canFallThroughTo = false;
 	for (let i = 0; i < node.caseBlock.clauses.length; i++) {
@@ -193,6 +276,7 @@ export function transformSwitchStatement(state: TransformState, node: ts.SwitchS
 				fallThroughFlagId,
 				canFallThroughTo,
 				shouldUpdateFallThroughFlag,
+				functionDefinitions,
 			);
 
 			luau.list.pushList(statements, prereqStatements);
@@ -205,9 +289,29 @@ export function transformSwitchStatement(state: TransformState, node: ts.SwitchS
 				isFallThroughFlagNeeded = true;
 			}
 		} else {
-			luau.list.pushList(statements, transformStatementList(state, caseClauseNode, caseClauseNode.statements));
+			luau.list.pushList(
+				statements,
+				extractFunctionDeclarations(
+					state,
+					transformStatementList(state, caseClauseNode, caseClauseNode.statements),
+					functionDefinitions,
+				),
+			);
 			break;
 		}
+	}
+
+	if (functionDefinitions.length > 0) {
+		luau.list.unshiftList(statements, luau.list.make(...functionDefinitions));
+		const hoistIds = [...switchHoists.values()];
+		hoistIds.forEach(validateIdentifier);
+		luau.list.unshift(
+			statements,
+			luau.create(luau.SyntaxKind.VariableDeclaration, {
+				left: luau.list.make(...hoistIds.map(id => transformIdentifierDefined(state, id))),
+				right: undefined,
+			}),
+		);
 	}
 
 	if (isFallThroughFlagNeeded) {
