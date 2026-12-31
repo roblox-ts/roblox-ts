@@ -84,5 +84,8 @@ export function transformPrefixUnaryExpression(
 
 	const operator: ts.SyntaxKind.TildeToken = node.operator;
 	assert(operator === ts.SyntaxKind.TildeToken, "Unexpected prefix unary operator");
+	if (!isDefinitelyType(state.getType(node.operand), isNumberType)) {
+		DiagnosticService.addDiagnostic(errors.noNonNumberBitwiseNot(node));
+	}
 	return luau.call(luau.property(luau.globals.bit32, "bnot"), [transformExpression(state, prereqs, node.operand)]);
 }
