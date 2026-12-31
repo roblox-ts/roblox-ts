@@ -1,13 +1,20 @@
 import luau from "@roblox-ts/luau-ast";
+import { errors } from "Shared/diagnostics";
 import { assert } from "Shared/util/assert";
 import { SYMBOL_NAMES, TransformState } from "TSTransformer";
+import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { isReturnBlockedByTryStatement } from "TSTransformer/util/isBlockedByTryStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { getFirstDefinedSymbol, isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
-import { getDeclarationSignature, validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
+import {
+	getDeclarationSignature,
+	getFunctionReturnType,
+	isPromiseType,
+	validateTupleAssignment,
+} from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
@@ -58,12 +65,24 @@ export function transformReturnStatementInner(
 
 	const fn = ts.getContainingFunction(returnExp);
 	assert(fn);
-	const returnType = getDeclarationSignature(state, fn).getReturnType();
-	validateTupleAssignment(state, inner, state.getType(returnExp), returnType);
+	const type = state.getType(returnExp);
+	const async = ts.isAsyncFunction(fn);
+	// the async wrapper adopts returned promises, so compare their signatures before unwrapping
+	const adopted = async && isPromiseType(state, type);
+	const returnType = adopted ? getDeclarationSignature(state, fn).getReturnType() : getFunctionReturnType(state, fn);
+	validateTupleAssignment(state, inner, type, returnType);
 
 	let expression: luau.Expression | luau.List<luau.Expression> = value;
-	if (isLuaTupleType(state)(returnType)) {
-		expression = luau.isArray(value) ? value.members : luau.call(luau.globals.unpack, [value]);
+	const tuple = isLuaTupleType(state);
+	if (tuple(returnType)) {
+		if (!async || tuple(type)) {
+			expression = luau.isArray(value) ? value.members : luau.call(luau.globals.unpack, [value]);
+		} else if (type.isUnion() && type.types.some(tuple)) {
+			DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(returnExp));
+		}
+	} else if (async && !adopted && luau.isCall(value)) {
+		// a scalar call can return extra values that the async wrapper would forward
+		expression = luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: value });
 	}
 
 	luau.list.pushList(result, prereqs.statements);

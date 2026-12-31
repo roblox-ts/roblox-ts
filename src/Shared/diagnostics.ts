@@ -269,6 +269,14 @@ export const errors = {
 			"Use LuaTuple for multiple returns on both signatures, or return an ordinary tuple from a wrapper like (): [number, number] => pair().",
 		),
 	),
+	noPromiseTupleWidening: error(
+		"A Promise that resolves with multiple values cannot be used as a Promise of one table.",
+		suggestion("Keep the LuaTuple result or use return await in an async function with an ordinary tuple result."),
+	),
+	noPromiseFirstLuaTuple: error(
+		"A Promise cannot resolve with another Promise as the first value of a LuaTuple.",
+		suggestion("Use an ordinary tuple to keep the inner Promise and the other values together."),
+	),
 	noMixedLuaTupleReturn: error(
 		"A function cannot return both a LuaTuple and a single value.",
 		suggestion(

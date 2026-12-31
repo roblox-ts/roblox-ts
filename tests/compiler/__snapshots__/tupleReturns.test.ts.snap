@@ -1,5 +1,33 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`awaits multiple results directly and stores them as a table 1`] = `
+"local TS = _G[script]
+local function pair()
+	return 7, 8
+end
+local function capture(value)
+	return function()
+		return value
+	end
+end
+local produce = TS.async(function()
+	return pair()
+end)
+local forward = TS.async(function()
+	return produce()
+end)
+local read = TS.async(function(row)
+	local a, b = TS.await(produce())
+	local saved = { TS.await(produce()) }
+	local single = TS.await(row)
+	local direct = { pair() }
+	print(TS.await(produce()))
+	return TS.await(forward())
+end)
+return nil
+"
+`;
+
 exports[`bounds the expansion of recursive generic results 1`] = `
 "local function create(value)
 	local child = {
@@ -91,6 +119,27 @@ local function forward(fn)
 end
 print(select("#", forward(read)))
 print(select("#", pcall(read, 7)))
+return nil
+"
+`;
+
+exports[`keeps scalar awaits single-valued in expanding positions 1`] = `
+"local TS = _G[script]
+local fromCall = TS.async(function(p)
+	return (p:expect())
+end)
+local read = TS.async(function(p)
+	TS.await(p)
+	local n = TS.await(p)
+	local sum = n + TS.await(p)
+	local mask = bit32.bor(n, (TS.await(p)))
+	print()
+	local last = (TS.await(p))
+	local max = math.max(1, (TS.await(p)))
+	local values = { n, (TS.await(p)) }
+	print((TS.await(p)))
+	return (TS.await(p))
+end)
 return nil
 "
 `;

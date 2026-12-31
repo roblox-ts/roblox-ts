@@ -11,6 +11,42 @@ const prelude = `
 	function capture<T>(value: T) { return () => value; }
 `;
 
+it("awaits multiple results directly and stores them as a table", () => {
+	const output = project.compileSource(`${prelude}
+		const produce = async () => pair();
+		async function forward() { return produce(); }
+		async function read(row: Promise<Row>) {
+			const [a, b] = await produce();
+			const saved = await produce() as Row;
+			const single = await row;
+			const direct = await pair();
+			print(...await produce());
+			return await forward();
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it("keeps scalar awaits single-valued in expanding positions", () => {
+	const output = project.compileSource(`
+		const fromCall = async (p: Promise<number>) => p.expect();
+		async function read(p: Promise<number>) {
+			await p;
+			const n = await p;
+			const sum = n + await p;
+			const mask = n | await p;
+			const last = (print(), await p);
+			const max = math.max(1, await p);
+			const values = [n, await p];
+			print((await p));
+			return await p;
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("captures a stored call once and forwards multiple returns directly", () => {
 	const output = project.compileSource(`${prelude}
 		function forward(): Pair { return (pair()); }
@@ -233,7 +269,14 @@ it.each([
 	["a filtered map", "[1].mapFiltered(() => pair());"],
 	["a reducer", "[pair()].reduce((a, b) => a);"],
 	["a callback constraint", "function read<F extends () => Row>(f: F) { return f(); } read(pair);"],
-	["an async function", "const read = async () => pair();"],
+	[
+		"a generic promise whose awaited result becomes a tuple",
+		"async function via<P extends Promise<unknown>>(p: P) { return await p; } declare const p: Promise<Pair>; via(p);",
+	],
+	[
+		"a generic async result",
+		"async function read<T>(p: Promise<T>) { return await p; } declare const p: Promise<Pair>; read(p);",
+	],
 	[
 		"a projected callback",
 		`
@@ -397,6 +440,7 @@ it.each([
 });
 
 it.each([
+	["a widened async callback", "const read: () => Promise<Row> = async () => pair();"],
 	["an implicitly specialized parameter", "function show<T>(v: T) { print(v); } const fn: (v: Pair) => void = show;"],
 	["a specialized generic with a narrower type parameter", "const fn: <T extends Pair>(p: T) => () => T = capture;"],
 	[
@@ -460,6 +504,38 @@ it.each([
 });
 
 it.each([
+	["a promise", "declare const p: Promise<Pair>; const q: Promise<Row> = p;"],
+	["an optional promise", "declare const p: Promise<Pair> | undefined; const q: Promise<Row> | undefined = p;"],
+	["an async return", "async function read(p: Promise<Pair>): Promise<Row> { return p; }"],
+])("rejects widening %s to a promise of a table", (_, source) => {
+	expectDiagnostic(source, errors.noPromiseTupleWidening);
+});
+
+it("keeps the tuple convention for constrained generics and whole-promise forwarding", () => {
+	project.compileSource(`${prelude}
+		declare const p: Promise<Pair>;
+		function forward<P extends Promise<unknown>>(value: P) { return value; }
+		async function read<T extends Pair>(value: Promise<T>) { return await value; }
+		const pairPromise = read(forward(p));
+		const opaque: Promise<unknown> = p;
+	`);
+});
+
+it.each([
+	["an async function", "const read = async () => $tuple(Promise.resolve(7), 8);"],
+	["a generic call", "declare function read<T>(p: T): Promise<LuaTuple<[T, number]>>; read(Promise.resolve(7));"],
+	["a union", "const read = async (p: Promise<number> | number) => $tuple(p, 8);"],
+])("rejects a promise in the first tuple slot of %s", (_, source) => {
+	expectDiagnostic(source, errors.noPromiseFirstLuaTuple);
+});
+
+it.each([
+	[
+		"a tuple or promise returned together",
+		"async function read(p: Pair | Promise<Pair>): Promise<Pair> { return p; }",
+	],
+	["a mixed async return", "async function read(): Promise<Pair | undefined> { return pair(); }"],
+	["a mixed awaited result", "async function read(p: Promise<Pair | undefined>) { const value = await p; }"],
 	["a mixed return", "function read(): Pair | undefined { return pair(); }"],
 	["an external mixed return", "declare function read(): Pair | undefined; read();"],
 	["a mixed constructor return", "declare const C: new () => Pair | undefined; new C();"],

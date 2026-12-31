@@ -11,7 +11,7 @@ export function transformParenthesizedExpression(
 	node: ts.ParenthesizedExpression,
 ) {
 	const expression = transformExpression(state, prereqs, skipDownwards(node.expression));
-	if (luau.isSimple(expression) || luau.isArray(expression)) {
+	if (luau.isSimple(expression) || luau.isArray(expression) || luau.isParenthesizedExpression(expression)) {
 		return expression;
 	} else {
 		return luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression });

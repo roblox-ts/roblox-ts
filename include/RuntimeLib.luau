@@ -139,18 +139,30 @@ function TS.instanceof(obj, class)
 	return false
 end
 
+local function finishAsync(resolve, reject, ok, ...)
+	if ok then
+		resolve(...)
+	else
+		reject((...))
+	end
+end
+
 function TS.async(callback)
 	return function(...)
-		local n = select("#", ...)
-		local args = { ... }
+		local args = table.pack(...)
 		return Promise.new(function(resolve, reject)
-			local ok, result = pcall(callback, unpack(args, 1, n))
-			if ok then
-				resolve(result)
-			else
-				reject(result)
-			end
+			finishAsync(resolve, reject, pcall(callback, table.unpack(args, 1, args.n)))
 		end)
+	end
+end
+
+local function awaitResult(status, ...)
+	if status == Promise.Status.Resolved then
+		return ...
+	elseif status == Promise.Status.Rejected then
+		error((...), 3)
+	else
+		error("The awaited Promise was cancelled", 3)
 	end
 end
 
@@ -159,14 +171,7 @@ function TS.await(promise)
 		return promise
 	end
 
-	local status, value = promise:awaitStatus()
-	if status == Promise.Status.Resolved then
-		return value
-	elseif status == Promise.Status.Rejected then
-		error(value, 2)
-	else
-		error("The awaited Promise was cancelled", 2)
-	end
+	return awaitResult(promise:awaitStatus())
 end
 
 local SIGN = 2 ^ 31

@@ -106,7 +106,40 @@ function forward<T extends unknown[]>(read: () => LuaTuple<T>): LuaTuple<T> {
 A generic implementation must know its return convention before the caller picks a type. Calling
 `capture(pair())` would give `T` the type `Pair`, promising two values from a closure that returns one table.
 A stored `const value = pair()` still infers `Pair`. Write `const value: Row = pair()` to pass it as ordinary
-generic data. Use the same ordinary tuple type for collection elements and async results.
+generic data. Use the same ordinary tuple type for collection elements.
+
+An async function returning `Promise<Pair>` resolves with two separate values. A `Promise<Row>` resolves with
+one table. The compiler uses the resolved type to choose the same convention for `await` as for a direct call.
+
+```ts
+async function read(): Promise<Pair> {
+	return $tuple(7, 8);
+}
+
+async function consume() {
+	const [a, b] = await read(); // two values
+	const saved = await read(); // one table
+	return read(); // forward both values
+}
+
+read().then((a, b) => a + b);
+Promise.resolve<Row>([7, 8]).then(([a, b]) => a + b);
+```
+
+The runtime forwards all resolved values. In a position where Luau expands a call, the compiler uses
+parentheses to enforce a single result for an ordinary promise. For example, `math.max(1, await p)` emits
+`math.max(1, (TS.await(p)))`. A function that falls through now resolves with zero values. When used as a
+single argument, its awaited result still supplies one `nil`.
+
+When converting a `Promise<Pair>` into a `Promise<Row>`, use `return await read()` inside a function declared
+to return `Promise<Row>`. That captures the results in a table. A direct `return read()` would adopt the
+original promise and pass both values through. Keep a promise out of the first slot of a multiple return
+for the same reason. Use an ordinary tuple if you need to keep that promise as data.
+
+For generic forwarding, return the original promise. A callback like `p.then(x => x)` drops all but the first
+value. Use `(...args: Promise.Args<T>)` for a callback that handles a `Promise<T>`. If a value can be either a
+stored pair or a promise of a pair, use `return await value` to handle both. Keep the compiler, runtime and
+`@rbxts/compiler-types` in sync and rebuild packages that produce or consume these results.
 
 For multiple returns, write `LuaTuple<T>` in the signature or constrain the type parameter to `LuaTuple`.
 A constraint like `T extends number[]` still permits ordinary arrays.
@@ -115,6 +148,9 @@ When migrating code to 3.1, check these boundaries.
 
 - Give callbacks and overloads the same return convention as their implementation. Use an explicit return type
   on the arrow as in `map` above. Passing `pair` to `map<Row>` leaves its implementation unchanged.
+- Keep `Promise<Pair>` explicit at the await site. When an interface extends `Promise<Pair>`, TypeScript
+  infers the first callback argument as the awaited value. Assign it to a `Promise<Pair>` variable before
+  awaiting to receive both values. Keep that result type consistent when passing objects with promise fields.
 - Use `Row | undefined` for an optional table or `LuaTuple<[] | Row>` for zero or two returns.
   `Pair | undefined` mixes two conventions in one return signature.
 - A generic lookup such as `() => T[K]` can hide a change in return convention. For a known multiple-return
