@@ -102,3 +102,26 @@ it.each([{}, { compilerOptions: { plugins: {} } }])("accepts configs without a p
 it("reports unreadable plugin config files", () => {
 	expect(() => getPluginConfigs(path.join(directory, "missing.json"))).toThrow("Cannot read file");
 });
+
+it("replaces inherited plugin arrays when the child config sets plugins", () => {
+	fs.writeJsonSync(path.join(directory, "base.json"), {
+		compilerOptions: { plugins: [{ transform: "./inherited.js" }] },
+	});
+	fs.writeJsonSync(path.join(directory, "tsconfig.json"), {
+		extends: "./base.json",
+		compilerOptions: { plugins: [{ transform: "./own.js" }] },
+	});
+
+	expect(getPluginConfigs(path.join(directory, "tsconfig.json"))).toEqual([{ transform: "./own.js" }]);
+});
+
+it("inherits plugins when the child config omits plugins", () => {
+	fs.writeJsonSync(path.join(directory, "base.json"), {
+		compilerOptions: { plugins: [{ transform: "./inherited.js" }] },
+	});
+	fs.writeJsonSync(path.join(directory, "tsconfig.json"), {
+		extends: "./base.json",
+	});
+
+	expect(getPluginConfigs(path.join(directory, "tsconfig.json"))).toEqual([{ transform: "./inherited.js" }]);
+});
