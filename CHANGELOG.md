@@ -69,6 +69,9 @@
 		-const rows = values.map(n => pair(n));
 		+const rows = values.map((n): [number, number] => pair(n));
 		```
+- Using the result of `await` on a `Promise<LuaTuple<T>>` now reports an error because `await` keeps only the first value
+	- use `.expect()` for multiple returns or resolve one ordinary tuple, e.g. `Promise<[number, number]>`
+	- `await promise;` still works when you only need to wait for completion
 - Mixing `LuaTuple` and single values in a function's return type now reports an error ([#3163][3163])
 	- use `[number, number] | undefined` for an optional tuple or `LuaTuple<[] | [number, number]>` for zero or two return values
 	- callbacks and overloads must also agree with their implementations on whether they return multiple values

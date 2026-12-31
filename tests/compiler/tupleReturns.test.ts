@@ -110,6 +110,38 @@ function expectDiagnostic(source: string, expected: DiagnosticFactory) {
 }
 
 it.each([
+	["storing", "const value = await p;"],
+	["destructuring", "const [a, b] = await p;"],
+	["indexing", "const second = (await p)[1];"],
+	["testing", "if (await p) {}"],
+	["using a conditional result", "const value = flag ? await p : undefined;"],
+	["using a logical result", "const value = flag && await p;"],
+	["awaiting an optional Promise", "const value = await (flag ? p : undefined);"],
+	["awaiting a mixed result", "const value = await mixed;"],
+])("rejects %s when a Promise resolves with a LuaTuple", (_, body) => {
+	expectDiagnostic(
+		`async function read(p: Promise<Pair>, mixed: Promise<Pair | undefined>, flag: boolean) { ${body} }`,
+		errors.noAwaitLuaTuple,
+	);
+});
+
+it("allows discarded awaits, multiple returns from expect and ordinary tuple tables", () => {
+	const output = project.compileSource(`${prelude}
+		async function read(p: Promise<Pair>, row: Promise<Row>, flag: boolean) {
+			await p;
+			void (await p as Pair);
+			flag && (print(), await p);
+			flag ? await p : await row;
+			const [a, b] = p.expect();
+			const [c, d] = await row;
+			const [e, f] = await pair();
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
+it.each([
 	["an inferred type argument", "capture(pair());"],
 	["an explicit type argument", "capture<Pair>(pair());"],
 	["a specialized function", "const fn = capture<Pair>;"],

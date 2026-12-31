@@ -279,6 +279,10 @@ export const errors = {
 		"Cannot index a type containing both strings and other types!",
 		suggestion("Narrow the value to a string or a non-string type before indexing."),
 	),
+	noAwaitLuaTuple: error(
+		"Cannot use the result of awaiting a Promise that resolves with a LuaTuple. `await` only keeps the first value.",
+		suggestion("Use .expect() for multiple returns or resolve the Promise with an ordinary tuple."),
+	),
 };
 
 export const warnings = {

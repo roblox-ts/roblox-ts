@@ -108,6 +108,10 @@ A generic implementation must know its return convention before the caller picks
 A stored `const value = pair()` still infers `Pair`. Write `const value: Row = pair()` to pass it as ordinary
 generic data. Use the same ordinary tuple type for collection elements and async results.
 
+The runtime's `TS.await` keeps only the first resolved value. For a `Promise<Pair>`, you can wait for completion
+with `await promise;`, but using the result is an error. Use `const [a, b] = promise.expect();` if the producer
+resolves with two separate values. For an API designed for `await`, resolve one table and declare `Promise<Row>`.
+
 For multiple returns, write `LuaTuple<T>` in the signature or constrain the type parameter to `LuaTuple`.
 A constraint like `T extends number[]` still permits ordinary arrays.
 

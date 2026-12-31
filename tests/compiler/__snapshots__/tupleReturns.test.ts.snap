@@ -1,5 +1,41 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`allows discarded awaits, multiple returns from expect and ordinary tuple tables 1`] = `
+"local TS = _G[script]
+local function pair()
+	return 7, 8
+end
+local function capture(value)
+	return function()
+		return value
+	end
+end
+local read = TS.async(function(p, row, flag)
+	TS.await(p)
+	TS.await(p)
+	local _ = nil
+	local _condition = flag
+	if _condition then
+		print()
+		_condition = (TS.await(p))
+	end
+	if flag then
+		TS.await(p)
+	else
+		TS.await(row)
+	end
+	local a, b = p:expect()
+	local _binding = TS.await(row)
+	local c = _binding[1]
+	local d = _binding[2]
+	local _binding_1 = TS.await({ pair() })
+	local e = _binding_1[1]
+	local f = _binding_1[2]
+end)
+return nil
+"
+`;
+
 exports[`bounds the expansion of recursive generic results 1`] = `
 "local function create(value)
 	local child = {
