@@ -16,6 +16,23 @@ return nil
 "
 `;
 
+exports[`avoids operand captures for exported constant operands 1`] = `
+"local kind = "a"
+repeat
+	if kind == "a" then
+		print(1)
+		break
+	end
+	if kind == "b" then
+		print(2)
+	end
+until true
+return {
+	kind = kind,
+}
+"
+`;
+
 exports[`avoids operand captures for literal cases with a parameter 1`] = `
 "local function handle(kind)
 	repeat
@@ -30,6 +47,23 @@ exports[`avoids operand captures for literal cases with a parameter 1`] = `
 			return 2
 		end
 		return 0
+	until true
+end
+return nil
+"
+`;
+
+exports[`avoids operand captures for nested block declarations that shadow a constant operand 1`] = `
+"local function handle(value)
+	local key = value
+	repeat
+		if key == "a" then
+			local key = "inner"
+			return key
+		end
+		if key == "b" then
+			return key
+		end
 	until true
 end
 return nil
@@ -147,6 +181,26 @@ exports[`retains operand captures for case calls that mutate the parameter 1`] =
 			return "two"
 		end
 		return "original"
+	until true
+end
+return nil
+"
+`;
+
+exports[`retains operand captures for hoisted declarations that shadow a constant operand 1`] = `
+"local function handle(value)
+	local key = value
+	local _exp = key
+	repeat
+		local _fallthrough = false
+		local key
+		if _exp == "a" then
+			key = "inner"
+			_fallthrough = true
+		end
+		if _fallthrough or _exp == "b" then
+			return key
+		end
 	until true
 end
 return nil

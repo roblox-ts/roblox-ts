@@ -17,6 +17,20 @@ it.each([
 		}`,
 	],
 	[
+		"exported constant operands",
+		`export const kind = "a" as "a" | "b"; switch (kind) { case "a": print(1); break; case "b": print(2); }`,
+	],
+	[
+		"nested block declarations that shadow a constant operand",
+		`function handle(value: string) {
+			const key = value;
+			switch (key) {
+				case "a": { const key = "inner"; return key; }
+				case "b": return key;
+			}
+		}`,
+	],
+	[
 		"wrapped numeric and template literal cases",
 		"function handle(value: number | string) { switch ((value)) { case (1 as number): return 1; case `two`: return 2; } }",
 	],
@@ -67,6 +81,16 @@ it.each([
 			switch (value) {
 				case "a": let value: string | undefined = "inner";
 				case "b": return value;
+			}
+		}`,
+	],
+	[
+		"hoisted declarations that shadow a constant operand",
+		`function handle(value: string) {
+			const key = value;
+			switch (key) {
+				case "a": let key: string | undefined = "inner";
+				case "b": return key;
 			}
 		}`,
 	],
