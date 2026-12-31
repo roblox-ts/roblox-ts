@@ -6,7 +6,7 @@ import { isMethod, isMethodFromType } from "TSTransformer/util/isMethod";
 import { isValidMethodIndexWithoutCall } from "TSTransformer/util/isValidMethodIndexWithoutCall";
 import { skipDownwards, skipUpwards } from "TSTransformer/util/traversal";
 import { walkTypes } from "TSTransformer/util/types";
-import { validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
+import { isPromiseType, validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 function hasSignatures(type: ts.Type, includeConstructors = false) {
@@ -78,7 +78,11 @@ export function validateMethodExpression(state: TransformState, node: ts.Express
 	const outer = skipUpwards(node);
 	const parent = outer.parent;
 	// object literal members are checked together with their contextual property types
-	if (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || !hasSignatures(type, true)) {
+	if (
+		ts.isPropertyAssignment(parent) ||
+		ts.isShorthandPropertyAssignment(parent) ||
+		(!hasSignatures(type, true) && !isPromiseType(state, type.isUnion() ? type.getNonNullableType() : type))
+	) {
 		return;
 	}
 

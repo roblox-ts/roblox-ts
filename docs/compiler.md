@@ -131,6 +131,11 @@ parentheses to enforce a single result for an ordinary promise. For example, `ma
 `math.max(1, (TS.await(p)))`. A function that falls through now resolves with zero values. When used as a
 single argument, its awaited result still supplies one `nil`.
 
+When converting a `Promise<Pair>` into a `Promise<Row>`, use `return await read()` inside a function declared
+to return `Promise<Row>`. That captures the results in a table. A direct `return read()` would adopt the
+original promise and pass both values through. Keep a promise out of the first slot of a multiple return
+for the same reason. Use an ordinary tuple if you need to keep that promise as data.
+
 For generic forwarding, return the original promise. A callback like `p.then(x => x)` drops all but the first
 value. Use `(...args: Promise.Args<T>)` for a callback that handles a `Promise<T>`. If a value can be either a
 stored pair or a promise of a pair, use `return await value` to handle both. Keep the compiler, runtime and
@@ -143,6 +148,9 @@ When migrating code to 3.1, check these boundaries.
 
 - Give callbacks and overloads the same return convention as their implementation. Use an explicit return type
   on the arrow as in `map` above. Passing `pair` to `map<Row>` leaves its implementation unchanged.
+- Keep `Promise<Pair>` explicit at the await site. When an interface extends `Promise<Pair>`, TypeScript
+  infers the first callback argument as the awaited value. Assign it to a `Promise<Pair>` variable before
+  awaiting to receive both values. Keep that result type consistent when passing objects with promise fields.
 - Use `Row | undefined` for an optional table or `LuaTuple<[] | Row>` for zero or two returns.
   `Pair | undefined` mixes two conventions in one return signature.
 - A generic lookup such as `() => T[K]` can hide a change in return convention. For a known multiple-return

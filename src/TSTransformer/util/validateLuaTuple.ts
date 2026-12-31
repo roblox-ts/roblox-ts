@@ -3,7 +3,7 @@ import { assert } from "Shared/util/assert";
 import { getOrSetDefault } from "Shared/util/getOrSetDefault";
 import { TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
-import { getTypeArguments, isLuaTupleType } from "TSTransformer/util/types";
+import { getTypeArguments, isLuaTupleType, walkTypes } from "TSTransformer/util/types";
 import ts from "typescript";
 
 // specializing a generic cannot change how many values its implementation returns
@@ -212,13 +212,28 @@ export function hasSingleValueDeclaration(
 	return false;
 }
 
+export function isPromiseType(state: TransformState, type: ts.Type) {
+	return (type as ts.TypeReference).target === state.typeChecker.getPromiseType();
+}
+
+function widensPromiseTuple(state: TransformState, from: ts.Type, to: ts.Type) {
+	from = unwrapOptional(from);
+	to = unwrapOptional(to);
+	if (!isPromiseType(state, from) || !isPromiseType(state, to)) {
+		return false;
+	}
+	const source = state.typeChecker.getAwaitedType(from);
+	const target = state.typeChecker.getAwaitedType(to);
+	return source && target && !(target.flags & ts.TypeFlags.AnyOrUnknown) && introducesTuple(state, target, source);
+}
+
 function incompatibleReturns(state: TransformState, from: ts.Type, to: ts.Type) {
 	const tuple = isLuaTupleType(state);
 	return (
 		from !== to &&
 		!(from.flags & ts.TypeFlags.Never) &&
 		!(to.flags & (ts.TypeFlags.Void | ts.TypeFlags.Never | ts.TypeFlags.Any)) &&
-		tuple(from) !== tuple(to)
+		(tuple(from) !== tuple(to) || widensPromiseTuple(state, from, to))
 	);
 }
 
@@ -340,6 +355,10 @@ function specializesTuple(state: TransformState, source: ts.Type, target: ts.Typ
 		}
 
 		if (from.symbol === to.symbol && flags & ts.getObjectFlags(to) & ts.ObjectFlags.Reference) {
+			// an inferred async result can be Promise<P> where P itself becomes a promise
+			if (widensPromiseTuple(state, to, from)) {
+				return true;
+			}
 			return compareArgs(getTypeArguments(state, from), getTypeArguments(state, to));
 		} else if (flags & ts.ObjectFlags.Anonymous) {
 			const before = ts.singleOrUndefined(from.getCallSignatures());
@@ -361,10 +380,11 @@ function specializesTuple(state: TransformState, source: ts.Type, target: ts.Typ
 }
 
 export function validateTupleAssignment(state: TransformState, node: ts.Node, from: ts.Type, to: ts.Type) {
-	if (incompatibleCallback(state, from, to)) {
+	const widens = widensPromiseTuple(state, from, to);
+	if (widens || incompatibleCallback(state, from, to)) {
 		DiagnosticService.addDiagnosticWithCache(
 			node,
-			errors.noLuaTupleCallback(node),
+			widens ? errors.noPromiseTupleWidening(node) : errors.noLuaTupleCallback(node),
 			state.multiTransformState.isReportedByNoLuaTupleCallback,
 		);
 	}
@@ -379,16 +399,37 @@ export function getDeclarationSignature(state: TransformState, node: ts.Signatur
 export function getFunctionReturnType(state: TransformState, node: ts.SignatureDeclaration) {
 	const type = getDeclarationSignature(state, node).getReturnType();
 	if (ts.isAsyncFunction(node)) {
-		const resolved = state.typeChecker.getPromisedTypeOfPromise(type);
+		const resolved = state.typeChecker.getAwaitedType(type);
 		assert(resolved);
 		return resolved;
 	}
 	return type;
 }
 
+function validatePromiseTuple(state: TransformState, node: ts.Node, type: ts.Type) {
+	if (!isLuaTupleType(state)(type)) {
+		return;
+	}
+
+	// Promise adopts its first value if it is a promise, discarding the other results
+	const first = state.typeChecker.getTypeOfPropertyOfType(type, "0") ?? type.getNumberIndexType();
+	assert(first);
+
+	let adopts = false;
+	walkTypes(first, part => {
+		adopts ||= isPromiseType(state, part);
+	});
+	if (adopts) {
+		DiagnosticService.addDiagnostic(errors.noPromiseFirstLuaTuple(node));
+	}
+}
+
 export function validateTupleDeclaration(state: TransformState, node: ts.FunctionLikeDeclaration) {
 	const checker = state.typeChecker;
 	const type = getFunctionReturnType(state, node);
+	if (ts.isAsyncFunction(node)) {
+		validatePromiseTuple(state, node, type);
+	}
 	const tuple = isLuaTupleType(state);
 	if (type.isUnion() && !tuple(type) && type.types.some(tuple)) {
 		DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(node));
@@ -433,6 +474,12 @@ export function validateTupleSignature(
 	) {
 		DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
 		return false;
+	}
+
+	// type arguments can introduce a promise into the first slot of a generic result
+	const type = signature.getReturnType();
+	if (isPromiseType(state, type)) {
+		validatePromiseTuple(state, node, getTypeArguments(state, type)[0]);
 	}
 	return true;
 }

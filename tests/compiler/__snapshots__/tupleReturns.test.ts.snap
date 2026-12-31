@@ -125,6 +125,9 @@ return nil
 
 exports[`keeps scalar awaits single-valued in expanding positions 1`] = `
 "local TS = _G[script]
+local fromCall = TS.async(function(p)
+	return (p:expect())
+end)
 local read = TS.async(function(p)
 	TS.await(p)
 	local n = TS.await(p)

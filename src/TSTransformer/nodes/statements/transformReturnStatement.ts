@@ -9,7 +9,12 @@ import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { isReturnBlockedByTryStatement } from "TSTransformer/util/isBlockedByTryStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { getFirstDefinedSymbol, isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
-import { getFunctionReturnType, validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
+import {
+	getDeclarationSignature,
+	getFunctionReturnType,
+	isPromiseType,
+	validateTupleAssignment,
+} from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
@@ -59,19 +64,24 @@ export function transformReturnStatementInner(
 
 	const fn = ts.getContainingFunction(returnExp);
 	assert(fn);
-	const returnType = getFunctionReturnType(state, fn);
 	const type = state.getType(returnExp);
+	const async = ts.isAsyncFunction(fn);
+	// the async wrapper adopts returned promises, so compare their signatures before unwrapping
+	const adopted = async && isPromiseType(state, type);
+	const returnType = adopted ? getDeclarationSignature(state, fn).getReturnType() : getFunctionReturnType(state, fn);
 	validateTupleAssignment(state, inner, type, returnType);
 
 	let expression: luau.Expression | luau.List<luau.Expression> = value;
 	const tuple = isLuaTupleType(state);
 	if (tuple(returnType)) {
-		// a returned promise is adopted by the async wrapper, so only unpack a tuple itself
-		if (!ts.isAsyncFunction(fn) || tuple(type)) {
+		if (!async || tuple(type)) {
 			expression = luau.isArray(value) ? value.members : luau.call(luau.globals.unpack, [value]);
 		} else if (type.isUnion() && type.types.some(tuple)) {
 			DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(returnExp));
 		}
+	} else if (async && !adopted && luau.isCall(value)) {
+		// a scalar call can return extra values that the async wrapper would forward
+		expression = luau.create(luau.SyntaxKind.ParenthesizedExpression, { expression: value });
 	}
 
 	luau.list.pushList(result, prereqs.statements);

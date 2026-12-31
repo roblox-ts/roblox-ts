@@ -30,6 +30,7 @@ it("awaits multiple results directly and stores them as a table", () => {
 
 it("keeps scalar awaits single-valued in expanding positions", () => {
 	const output = project.compileSource(`
+		const fromCall = async (p: Promise<number>) => p.expect();
 		async function read(p: Promise<number>) {
 			await p;
 			const n = await p;
@@ -269,6 +270,10 @@ it.each([
 	["a reducer", "[pair()].reduce((a, b) => a);"],
 	["a callback constraint", "function read<F extends () => Row>(f: F) { return f(); } read(pair);"],
 	[
+		"a generic promise whose awaited result becomes a tuple",
+		"async function via<P extends Promise<unknown>>(p: P) { return await p; } declare const p: Promise<Pair>; via(p);",
+	],
+	[
 		"a generic async result",
 		"async function read<T>(p: Promise<T>) { return await p; } declare const p: Promise<Pair>; read(p);",
 	],
@@ -435,6 +440,7 @@ it.each([
 });
 
 it.each([
+	["a widened async callback", "const read: () => Promise<Row> = async () => pair();"],
 	["an implicitly specialized parameter", "function show<T>(v: T) { print(v); } const fn: (v: Pair) => void = show;"],
 	["a specialized generic with a narrower type parameter", "const fn: <T extends Pair>(p: T) => () => T = capture;"],
 	[
@@ -495,6 +501,32 @@ it.each([
 	["an overloaded factory", "function get(v: Pair): () => Pair; function get<T>(v: T) { return () => v; }"],
 ])("rejects %s", (_, source) => {
 	expectDiagnostic(source, errors.noLuaTupleCallback);
+});
+
+it.each([
+	["a promise", "declare const p: Promise<Pair>; const q: Promise<Row> = p;"],
+	["an optional promise", "declare const p: Promise<Pair> | undefined; const q: Promise<Row> | undefined = p;"],
+	["an async return", "async function read(p: Promise<Pair>): Promise<Row> { return p; }"],
+])("rejects widening %s to a promise of a table", (_, source) => {
+	expectDiagnostic(source, errors.noPromiseTupleWidening);
+});
+
+it("keeps the tuple convention for constrained generics and whole-promise forwarding", () => {
+	project.compileSource(`${prelude}
+		declare const p: Promise<Pair>;
+		function forward<P extends Promise<unknown>>(value: P) { return value; }
+		async function read<T extends Pair>(value: Promise<T>) { return await value; }
+		const pairPromise = read(forward(p));
+		const opaque: Promise<unknown> = p;
+	`);
+});
+
+it.each([
+	["an async function", "const read = async () => $tuple(Promise.resolve(7), 8);"],
+	["a generic call", "declare function read<T>(p: T): Promise<LuaTuple<[T, number]>>; read(Promise.resolve(7));"],
+	["a union", "const read = async (p: Promise<number> | number) => $tuple(p, 8);"],
+])("rejects a promise in the first tuple slot of %s", (_, source) => {
+	expectDiagnostic(source, errors.noPromiseFirstLuaTuple);
 });
 
 it.each([

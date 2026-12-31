@@ -27,7 +27,12 @@ export = () => {
 			return await forward();
 		}
 
+		async function pack(): Promise<[number, string]> {
+			return await forward();
+		}
+
 		const [n, s] = read().expect();
+		expect(pack().expect()[1]).to.equal("eight");
 		expect(n).to.equal(7);
 		expect(s).to.equal("eight");
 	});
@@ -50,6 +55,8 @@ export = () => {
 			return await p;
 		}
 
+		const fromCall = async () => Promise.fromEvent(event).expect();
+		expect(math.max(1, fromCall().expect())).to.equal(7);
 		expect(select("#", read().expect())).to.equal(1);
 	});
 
@@ -63,6 +70,17 @@ export = () => {
 		const pair = () => $tuple(7, 8);
 		expect(read(pair()).expect()[1]).to.equal(8);
 		expect(read(read(pair())).expect()[1]).to.equal(8);
+	});
+
+	it("should adopt either promise without unpacking the promise itself", () => {
+		const numbers = async () => $tuple(7, 8);
+		const strings = async () => $tuple("seven", "eight");
+		async function forward(p: Promise<LuaTuple<[number, number]>> | Promise<LuaTuple<[string, string]>>) {
+			return p;
+		}
+
+		expect(forward(numbers()).expect()[1]).to.equal(8);
+		expect(forward(strings()).expect()[1]).to.equal("eight");
 	});
 
 	it("should preserve zero returns, trailing nils and rejections across await", () => {
@@ -81,6 +99,18 @@ export = () => {
 		const [ok, reason] = read().await();
 		expect(ok).to.equal(false);
 		expect(tostring(reason).find("rejected")[0] !== undefined).to.equal(true);
+	});
+
+	it("should preserve a promise after the first result and in a regular tuple", () => {
+		const read = async () => $tuple(7, Promise.resolve("eight"));
+		async function row(): Promise<[Promise<number>, string]> {
+			return [Promise.resolve(7), "eight"];
+		}
+
+		const [n, p] = read().expect();
+		expect(n).to.equal(7);
+		expect(p.expect()).to.equal("eight");
+		expect(row().expect()[0].expect()).to.equal(7);
 	});
 
 	it("should allow async function declarations", () => {
