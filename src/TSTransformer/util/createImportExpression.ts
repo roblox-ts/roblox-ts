@@ -5,6 +5,7 @@ import { NODE_MODULES, PARENT_FIELD, ProjectType } from "Shared/constants";
 import { errors } from "Shared/diagnostics";
 import { assert } from "Shared/util/assert";
 import { getCanonicalFileName } from "Shared/util/getCanonicalFileName";
+import { getRootDirs } from "Shared/util/getRootDirs";
 import { isPathDescendantOf } from "Shared/util/isPathDescendantOf";
 import { realPathExistsSync } from "Shared/util/realPathExistsSync";
 import { TransformState } from "TSTransformer";
@@ -225,14 +226,16 @@ export function getImportParts(state: TransformState, sourceFile: ts.SourceFile,
 	} else {
 		let moduleOutPath = referencePath ?? state.pathTranslator.getImportPath(virtualPath);
 
-		if (referencePath === undefined && !isPathDescendantOf(virtualPath, state.pathTranslator.rootDir)) {
-			// hand-written declarations and JSON outside the source roots describe files mapped directly by Rojo
+		// only the configured roots supply assets, even when imports widen the compiler's output layout
+		if (
+			referencePath === undefined &&
+			(moduleFile.isDeclarationFile || ts.isJsonSourceFile(moduleFile)) &&
+			!getRootDirs(state.compilerOptions).some(root => isPathDescendantOf(virtualPath, root))
+		) {
 			if (ts.isDeclarationFileName(virtualPath)) {
 				moduleOutPath =
 					virtualPath.slice(0, -".d.ts".length) + (state.data.projectOptions.luau ? ".luau" : ".lua");
 			} else {
-				// TypeScript rejects non-declaration source files outside rootDir before this transform
-				assert(ts.isJsonSourceFile(moduleFile));
 				moduleOutPath = virtualPath;
 			}
 		}
