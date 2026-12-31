@@ -12,18 +12,18 @@ local function capture(value)
 end
 local produce = TS.async(function()
 	return pair()
-end, true)
+end)
 local forward = TS.async(function()
 	return produce()
-end, true)
+end)
 local read = TS.async(function(row)
-	local a, b = TS.await(produce(), true)
-	local saved = { TS.await(produce(), true) }
+	local a, b = TS.await(produce())
+	local saved = { TS.await(produce()) }
 	local single = TS.await(row)
 	local direct = { pair() }
-	print(TS.await(produce(), true))
-	return TS.await(forward(), true)
-end, true)
+	print(TS.await(produce()))
+	return TS.await(forward())
+end)
 return nil
 "
 `;
@@ -119,6 +119,24 @@ local function forward(fn)
 end
 print(select("#", forward(read)))
 print(select("#", pcall(read, 7)))
+return nil
+"
+`;
+
+exports[`keeps scalar awaits single-valued in expanding positions 1`] = `
+"local TS = _G[script]
+local read = TS.async(function(p)
+	TS.await(p)
+	local n = TS.await(p)
+	local sum = n + TS.await(p)
+	local mask = bit32.bor(n, (TS.await(p)))
+	print()
+	local last = (TS.await(p))
+	local max = math.max(1, (TS.await(p)))
+	local values = { n, (TS.await(p)) }
+	print((TS.await(p)))
+	return (TS.await(p))
+end)
 return nil
 "
 `;

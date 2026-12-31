@@ -126,6 +126,11 @@ read().then((a, b) => a + b);
 Promise.resolve<Row>([7, 8]).then(([a, b]) => a + b);
 ```
 
+The runtime forwards all resolved values. In a position where Luau expands a call, the compiler uses
+parentheses to enforce a single result for an ordinary promise. For example, `math.max(1, await p)` emits
+`math.max(1, (TS.await(p)))`. A function that falls through now resolves with zero values. When used as a
+single argument, its awaited result still supplies one `nil`.
+
 For generic forwarding, return the original promise. A callback like `p.then(x => x)` drops all but the first
 value. Use `(...args: Promise.Args<T>)` for a callback that handles a `Promise<T>`. If a value can be either a
 stored pair or a promise of a pair, use `return await value` to handle both. Keep the compiler, runtime and

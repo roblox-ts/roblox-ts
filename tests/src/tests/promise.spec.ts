@@ -32,6 +32,27 @@ export = () => {
 		expect(s).to.equal("eight");
 	});
 
+	it("should use one awaited value when a promise resolves with extra arguments", () => {
+		const event = {
+			Connect(callback: (first: number, second: number) => void) {
+				callback(7, 99);
+				return { Disconnect() {} };
+			},
+		} as unknown as RBXScriptSignal<(n: number, ...args: number[]) => void>;
+
+		async function read() {
+			const p = Promise.fromEvent(event);
+			void (await p);
+			expect(math.max(1, await p)).to.equal(7);
+			expect(1 | (await p)).to.equal(7);
+			expect([await p].size()).to.equal(1);
+			expect(select("#", await Promise.resolve())).to.equal(1);
+			return await p;
+		}
+
+		expect(select("#", read().expect())).to.equal(1);
+	});
+
 	it("should handle a stored tuple or a promise of multiple values", () => {
 		type Pair = LuaTuple<[number, number]>;
 		async function read(value: Pair | Promise<Pair>): Promise<Pair> {

@@ -18,6 +18,8 @@
 - Added support for multiple returns in `async` functions and `await`
 	- `Promise<LuaTuple<[number, string]>>` resolves with two values and passes them to `.then((n, s) => ...)`
 	- use `Promise<[number, string]>` to resolve with one table and `.then(([n, s]) => ...)`
+	- rebuild callers that rely on `TS.await` dropping extra values in argument lists, table literals or returns
+	- for example, if an event fires with `7, 99`, an old `math.max(1, await p)` caller can see `99` with the new runtime, while a rebuilt caller gets `7` for `p: Promise<number>`
 - Added support for string indexing and rest destructuring ([#2849][2849])
 	- string indexing uses zero-based UTF-8 byte offsets; invalid or out-of-bounds indices return `undefined`
 	- array destructuring of strings follows UTF-8 character iteration

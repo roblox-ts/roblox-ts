@@ -28,6 +28,24 @@ it("awaits multiple results directly and stores them as a table", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("keeps scalar awaits single-valued in expanding positions", () => {
+	const output = project.compileSource(`
+		async function read(p: Promise<number>) {
+			await p;
+			const n = await p;
+			const sum = n + await p;
+			const mask = n | await p;
+			const last = (print(), await p);
+			const max = math.max(1, await p);
+			const values = [n, await p];
+			print((await p));
+			return await p;
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("captures a stored call once and forwards multiple returns directly", () => {
 	const output = project.compileSource(`${prelude}
 		function forward(): Pair { return (pair()); }

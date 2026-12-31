@@ -139,32 +139,27 @@ function TS.instanceof(obj, class)
 	return false
 end
 
-local function finishAsync(resolve, reject, multiple, ok, ...)
-	if not ok then
-		reject((...))
-	elseif multiple then
+local function finishAsync(resolve, reject, ok, ...)
+	if ok then
 		resolve(...)
 	else
-		resolve((...))
+		reject((...))
 	end
 end
 
-function TS.async(callback, multiple)
+function TS.async(callback)
 	return function(...)
 		local n = select("#", ...)
 		local args = { ... }
 		return Promise.new(function(resolve, reject)
-			finishAsync(resolve, reject, multiple, pcall(callback, unpack(args, 1, n)))
+			finishAsync(resolve, reject, pcall(callback, unpack(args, 1, n)))
 		end)
 	end
 end
 
-local function awaitResult(multiple, status, ...)
+local function awaitResult(status, ...)
 	if status == Promise.Status.Resolved then
-		if multiple then
-			return ...
-		end
-		return (...)
+		return ...
 	elseif status == Promise.Status.Rejected then
 		error((...), 3)
 	else
@@ -172,15 +167,12 @@ local function awaitResult(multiple, status, ...)
 	end
 end
 
-function TS.await(promise, multiple)
+function TS.await(promise)
 	if not Promise.is(promise) then
-		if multiple == true then
-			return unpack(promise)
-		end
 		return promise
 	end
 
-	return awaitResult(multiple == true, promise:awaitStatus())
+	return awaitResult(promise:awaitStatus())
 end
 
 local SIGN = 2 ^ 31
