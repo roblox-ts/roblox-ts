@@ -1,0 +1,56 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`checks nested factory signatures independently of the JSX.Element alias 1`] = `
+"-- @jsx ui.factories.make
+local ui = {
+	factories = {
+		make = function(self)
+			return nil, "second"
+		end,
+	},
+}
+local stored = { ui.factories.make("pair") }
+print(stored[2])
+return nil
+"
+`;
+
+exports[`keeps single-table JSX results under type assertions 1`] = `
+"-- @jsx createPair
+local function createPair()
+	return { 7, "second" }
+end
+local stored = createPair("pair")
+local asserted = createPair("pair")
+print(stored[2], asserted[2])
+return nil
+"
+`;
+
+exports[`preserves multiple return values from JSX factories 1`] = `
+"-- @jsx createPair
+-- @jsxFrag Fragment
+local function Fragment()
+	return 0, "fragment"
+end
+local calls = 0
+local function createPair()
+	calls += 1
+	return 7, "second"
+end
+local stored = { createPair("pair") }
+assert(stored[1] == 7 and stored[2] == "second")
+local widened = { createPair("pair") }
+local fragment = { createPair(Fragment) }
+local indexed = (select(2, createPair("pair")))
+local a, b = createPair("pair")
+local function forward()
+	return createPair("pair")
+end
+local c, d = forward()
+createPair("pair")
+assert(calls == 7)
+print(widened[2], fragment[2], indexed, a, b, c, d)
+return nil
+"
+`;

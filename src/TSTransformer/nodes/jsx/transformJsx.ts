@@ -12,6 +12,8 @@ import { getBindingKey, getBindingUsage, JsxNamespaceUse } from "TSTransformer/u
 import { effectsCommute, getEffects } from "TSTransformer/util/evaluation/effects";
 import { markBinding } from "TSTransformer/util/evaluation/facts";
 import { skipDownwards } from "TSTransformer/util/traversal";
+import { isLuaTupleType } from "TSTransformer/util/types";
+import { hasSingleValueDeclaration } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 // synthetic JSX names carry no symbol, so resolve them at the use site
@@ -22,6 +24,22 @@ function bindJsxIdentifier(state: TransformState, node: ts.Node, id: luau.Indexa
 			markBinding(id, symbol, getBindingKey(state, symbol, node));
 		}
 		return symbol;
+	}
+}
+
+// resolve the synthetic factory name at the JSX site, including qualified factories
+function getFactoryReference(
+	checker: ts.TypeChecker,
+	entity: ts.EntityName,
+	site: ts.Node,
+): { type: ts.Type; name: ts.Identifier; receiver?: ts.Type } | undefined {
+	const name = ts.isQualifiedName(entity) ? entity.right : entity;
+	const receiver = ts.isQualifiedName(entity) ? getFactoryReference(checker, entity.left, site)?.type : undefined;
+	const symbol = ts.isQualifiedName(entity)
+		? receiver?.getProperty(name.text)
+		: checker.resolveName(name.text, site, ts.SymbolFlags.Value, false);
+	if (symbol) {
+		return { type: checker.getTypeOfSymbolAtLocation(symbol, site), name, receiver };
 	}
 }
 
@@ -103,5 +121,22 @@ export function transformJsx(
 		factory = prereqs.pushToVar(factory, "fn");
 	}
 	prereqs.pushList(argsPrereqs.statements);
-	return luau.call(factory, expressions);
+	const call = luau.call(factory, expressions);
+	// JSX.Element describes the expression, not the number of values the factory returns
+	const ref = getFactoryReference(state.typeChecker, entity, node);
+	if (ref) {
+		const signatures = ref.type.getCallSignatures();
+		const tuple = isLuaTupleType(state);
+		if (
+			signatures.length > 0 &&
+			signatures.every(
+				signature =>
+					tuple(signature.getReturnType()) &&
+					!hasSingleValueDeclaration(state, signature, ref.name, ref.receiver),
+			)
+		) {
+			return luau.array([call]);
+		}
+	}
+	return call;
 }
