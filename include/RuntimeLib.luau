@@ -151,7 +151,7 @@ function TS.async(callback)
 	return function(...)
 		local args = table.pack(...)
 		return Promise.new(function(resolve, reject)
-			finishAsync(resolve, reject, pcall(callback, unpack(args, 1, args.n)))
+			finishAsync(resolve, reject, pcall(callback, table.unpack(args, 1, args.n)))
 		end)
 	end
 end
