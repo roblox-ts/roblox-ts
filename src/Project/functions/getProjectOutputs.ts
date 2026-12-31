@@ -111,6 +111,13 @@ export function getProjectOutputs(project: ProjectNode, graph: ProjectGraph): Pr
 				continue;
 			}
 
+			// TypeScript checks an explicit rootDir, but rootDirs alone does not constrain imports
+			if (!config.options.rootDir && !isPathDescendantOf(fileName, translator.rootDir)) {
+				throw new ProjectError(
+					`Cannot emit "${fileName}" outside outDir. Add its source directory to rootDirs or include it in "${project.data.tsConfigPath}".`,
+				);
+			}
+
 			addOutput(translator.getOutputPath(fileName), fileName);
 			if (project.data.projectOptions.writeTransformedFiles && project.config.options.plugins?.length) {
 				addOutput(translator.getOutputTransformedPath(fileName), fileName);
