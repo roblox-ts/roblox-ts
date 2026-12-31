@@ -16,6 +16,32 @@ const UPDATE_OPERATORS = {
 	[ts.SyntaxKind.MinusMinusToken]: "-=",
 } satisfies Record<ts.PostfixUnaryOperator, luau.AssignmentOperator>;
 
+function isNumberUnaryOperand(state: TransformState, node: ts.Expression) {
+	const type = state.getType(node);
+	if (isDefinitelyType(type, isNumberType)) {
+		return true;
+	}
+
+	const expression = ts.skipParentheses(node);
+	if (!type.isTypeParameter() || !ts.isIdentifier(expression) || expression.flowNode === undefined) {
+		return false;
+	}
+
+	// unary operands have no contextual type, so TypeScript leaves generic operands un-narrowed here
+	// check a fresh identifier with the original binding flags and flow in a number constraint position
+	const identifier = Object.assign(ts.factory.createIdentifier(expression.text), {
+		flags: expression.flags,
+		flowNode: expression.flowNode,
+	});
+	const typeNode = ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+	const satisfies = ts.factory.createSatisfiesExpression(identifier, typeNode);
+	ts.setParent(identifier, satisfies);
+	ts.setParent(typeNode, satisfies);
+	ts.setParent(satisfies, node.parent);
+
+	return isDefinitelyType(state.typeChecker.getTypeAtLocation(identifier), isNumberType);
+}
+
 export function transformPostfixUnaryExpression(
 	state: TransformState,
 	prereqs: Prereqs,
@@ -68,7 +94,7 @@ export function transformPrefixUnaryExpression(
 		DiagnosticService.addDiagnostic(errors.noUnaryPlus(node));
 		return transformExpression(state, prereqs, node.operand);
 	} else if (node.operator === ts.SyntaxKind.MinusToken) {
-		if (!isDefinitelyType(state.getType(node.operand), isNumberType)) {
+		if (!isNumberUnaryOperand(state, node.operand)) {
 			DiagnosticService.addDiagnostic(errors.noNonNumberUnaryMinus(node));
 		}
 		return luau.unary("-", transformExpression(state, prereqs, node.operand));
@@ -84,7 +110,7 @@ export function transformPrefixUnaryExpression(
 
 	const operator: ts.SyntaxKind.TildeToken = node.operator;
 	assert(operator === ts.SyntaxKind.TildeToken, "Unexpected prefix unary operator");
-	if (!isDefinitelyType(state.getType(node.operand), isNumberType)) {
+	if (!isNumberUnaryOperand(state, node.operand)) {
 		DiagnosticService.addDiagnostic(errors.noNonNumberBitwiseNot(node));
 	}
 	return luau.call(luau.property(luau.globals.bit32, "bnot"), [transformExpression(state, prereqs, node.operand)]);

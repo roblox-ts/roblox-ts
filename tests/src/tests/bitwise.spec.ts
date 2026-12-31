@@ -13,6 +13,16 @@ export = () => {
 		expect(~b).to.equal(4294967289);
 	});
 
+	it("should narrow generic operands for bitwise not", () => {
+		const invert = <T extends number | "unset">(value: T) => {
+			if (value === "unset") return 0;
+			return ~value;
+		};
+
+		expect(invert(5)).to.equal(4294967290);
+		expect(invert("unset")).to.equal(0);
+	});
+
 	it("should support bitwise assignment", () => {
 		let a = 0b101;
 		a |= 0b110;

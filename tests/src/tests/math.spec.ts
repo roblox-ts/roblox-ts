@@ -36,6 +36,16 @@ export = () => {
 	});
 
 	describe("should support math unary operators", () => {
+		it("should narrow generic operands for unary minus", () => {
+			const negate = <T extends number | "unset">(value: T) => {
+				if (value === "unset") return 0;
+				return -value;
+			};
+
+			expect(negate(5)).to.equal(-5);
+			expect(negate("unset")).to.equal(0);
+		});
+
 		it("should post increment", () => {
 			let x = 10;
 			x++;

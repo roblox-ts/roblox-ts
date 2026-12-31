@@ -1,0 +1,15 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`allows narrowed generic operands 1`] = `
+"local function example(n)
+	if n == "unset" then
+		return nil
+	end
+	local negated = -n
+	local inverted = bit32.bnot(n)
+	local parenthesized = -n
+	return { negated, inverted, parenthesized }
+end
+return nil
+"
+`;
