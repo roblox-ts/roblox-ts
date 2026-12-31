@@ -148,6 +148,20 @@ it.each([
 	expect(formatDiagnostics(result.diagnostics)).toContain(message);
 });
 
+it("keeps the compiler header when API callers omit noCompilerHeader", () => {
+	fixture.project("game");
+	const options = { ...DEFAULT_PROJECT_OPTIONS, ...fixture.options() };
+	delete options.noCompilerHeader;
+
+	const data = createProjectData(fixture.file("game/tsconfig.json"), options);
+	const builder = createProjectProgram(data);
+	expectSuccess(
+		compileFiles(builder.getProgram(), data, createPathTranslator(builder, data), getChangedSourceFiles(builder)),
+	);
+
+	expect(fixture.read("out/game/init.luau")).toMatch(/^-- Compiled with roblox-ts v/);
+});
+
 it("requires a Rojo file for explicitly selected game builds", () => {
 	fixture.project("game");
 	fs.removeSync(fixture.file("default.project.json"));
