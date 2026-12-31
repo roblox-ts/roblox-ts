@@ -8,6 +8,7 @@ import { transformParameters } from "TSTransformer/nodes/transformParameters";
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { getFunctionEffects } from "TSTransformer/util/evaluation/effects";
 import { validateIdentifier } from "TSTransformer/util/validateIdentifier";
+import { wrapAsyncFunction } from "TSTransformer/util/wrapAsyncFunction";
 import { wrapStatementsAsGenerator } from "TSTransformer/util/wrapStatementsAsGenerator";
 import ts from "typescript";
 
@@ -51,13 +52,15 @@ export function transformFunctionDeclaration(state: TransformState, node: ts.Fun
 	}
 
 	if (isAsync) {
-		const right = luau.call(state.TS(node, "async"), [
+		const right = wrapAsyncFunction(
+			state,
+			node,
 			luau.create(luau.SyntaxKind.FunctionExpression, {
 				hasDotDotDot,
 				parameters,
 				statements,
 			}),
-		]);
+		);
 		if (localize) {
 			return luau.list.make(
 				luau.create(luau.SyntaxKind.VariableDeclaration, {

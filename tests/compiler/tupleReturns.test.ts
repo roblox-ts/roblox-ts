@@ -11,6 +11,23 @@ const prelude = `
 	function capture<T>(value: T) { return () => value; }
 `;
 
+it("awaits multiple results directly and stores them as a table", () => {
+	const output = project.compileSource(`${prelude}
+		const produce = async () => pair();
+		async function forward() { return produce(); }
+		async function read(row: Promise<Row>) {
+			const [a, b] = await produce();
+			const saved = await produce() as Row;
+			const single = await row;
+			const direct = await pair();
+			print(...await produce());
+			return await forward();
+		}
+	`);
+
+	expect(output).toMatchSnapshot();
+});
+
 it("captures a stored call once and forwards multiple returns directly", () => {
 	const output = project.compileSource(`${prelude}
 		function forward(): Pair { return (pair()); }
@@ -233,7 +250,10 @@ it.each([
 	["a filtered map", "[1].mapFiltered(() => pair());"],
 	["a reducer", "[pair()].reduce((a, b) => a);"],
 	["a callback constraint", "function read<F extends () => Row>(f: F) { return f(); } read(pair);"],
-	["an async function", "const read = async () => pair();"],
+	[
+		"a generic async result",
+		"async function read<T>(p: Promise<T>) { return await p; } declare const p: Promise<Pair>; read(p);",
+	],
 	[
 		"a projected callback",
 		`
@@ -460,6 +480,12 @@ it.each([
 });
 
 it.each([
+	[
+		"a tuple or promise returned together",
+		"async function read(p: Pair | Promise<Pair>): Promise<Pair> { return p; }",
+	],
+	["a mixed async return", "async function read(): Promise<Pair | undefined> { return pair(); }"],
+	["a mixed awaited result", "async function read(p: Promise<Pair | undefined>) { const value = await p; }"],
 	["a mixed return", "function read(): Pair | undefined { return pair(); }"],
 	["an external mixed return", "declare function read(): Pair | undefined; read();"],
 	["a mixed constructor return", "declare const C: new () => Pair | undefined; new C();"],

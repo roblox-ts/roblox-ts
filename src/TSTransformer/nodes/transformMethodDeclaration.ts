@@ -9,6 +9,7 @@ import { transformPropertyName } from "TSTransformer/nodes/transformPropertyName
 import { transformStatementList } from "TSTransformer/nodes/transformStatementList";
 import { isMethod } from "TSTransformer/util/isMethod";
 import { assignToMapPointer, Pointer } from "TSTransformer/util/pointer";
+import { wrapAsyncFunction } from "TSTransformer/util/wrapAsyncFunction";
 import { wrapStatementsAsGenerator } from "TSTransformer/util/wrapStatementsAsGenerator";
 import ts from "typescript";
 
@@ -95,7 +96,7 @@ export function transformMethodDeclaration(
 	});
 
 	if (isAsync) {
-		expression = luau.call(state.TS(node, "async"), [expression]);
+		expression = wrapAsyncFunction(state, node, expression);
 	}
 
 	// we have to use `class[name] = function()`

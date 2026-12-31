@@ -106,7 +106,30 @@ function forward<T extends unknown[]>(read: () => LuaTuple<T>): LuaTuple<T> {
 A generic implementation must know its return convention before the caller picks a type. Calling
 `capture(pair())` would give `T` the type `Pair`, promising two values from a closure that returns one table.
 A stored `const value = pair()` still infers `Pair`. Write `const value: Row = pair()` to pass it as ordinary
-generic data. Use the same ordinary tuple type for collection elements and async results.
+generic data. Use the same ordinary tuple type for collection elements.
+
+An async function returning `Promise<Pair>` resolves with two separate values. A `Promise<Row>` resolves with
+one table. The compiler uses the resolved type to choose the same convention for `await` as for a direct call.
+
+```ts
+async function read(): Promise<Pair> {
+	return $tuple(7, 8);
+}
+
+async function consume() {
+	const [a, b] = await read(); // two values
+	const saved = await read(); // one table
+	return read(); // forward both values
+}
+
+read().then((a, b) => a + b);
+Promise.resolve<Row>([7, 8]).then(([a, b]) => a + b);
+```
+
+For generic forwarding, return the original promise. A callback like `p.then(x => x)` drops all but the first
+value. Use `(...args: Promise.Args<T>)` for a callback that handles a `Promise<T>`. If a value can be either a
+stored pair or a promise of a pair, use `return await value` to handle both. Keep the compiler, runtime and
+`@rbxts/compiler-types` in sync and rebuild packages that produce or consume these results.
 
 For multiple returns, write `LuaTuple<T>` in the signature or constrain the type parameter to `LuaTuple`.
 A constraint like `T extends number[]` still permits ordinary arrays.

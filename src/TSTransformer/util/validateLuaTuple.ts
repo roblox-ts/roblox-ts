@@ -376,21 +376,25 @@ export function getDeclarationSignature(state: TransformState, node: ts.Signatur
 	return signature;
 }
 
+export function getFunctionReturnType(state: TransformState, node: ts.SignatureDeclaration) {
+	const type = getDeclarationSignature(state, node).getReturnType();
+	if (ts.isAsyncFunction(node)) {
+		const resolved = state.typeChecker.getPromisedTypeOfPromise(type);
+		assert(resolved);
+		return resolved;
+	}
+	return type;
+}
+
 export function validateTupleDeclaration(state: TransformState, node: ts.FunctionLikeDeclaration) {
 	const checker = state.typeChecker;
-	const signature = getDeclarationSignature(state, node);
-	const type = signature.getReturnType();
+	const type = getFunctionReturnType(state, node);
 	const tuple = isLuaTupleType(state);
 	if (type.isUnion() && !tuple(type) && type.types.some(tuple)) {
 		DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(node));
 	}
-	if (ts.isAsyncFunction(node)) {
-		const awaited = checker.getAwaitedType(type);
-		if (awaited && tuple(awaited)) {
-			DiagnosticService.addDiagnostic(errors.noLuaTupleTypeArgument(node));
-		}
-	}
 	if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && checker.isImplementationOfOverload(node)) {
+		const signature = getDeclarationSignature(state, node);
 		if (
 			state
 				.getType(node)

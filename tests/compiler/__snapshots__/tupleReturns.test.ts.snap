@@ -1,5 +1,33 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`awaits multiple results directly and stores them as a table 1`] = `
+"local TS = _G[script]
+local function pair()
+	return 7, 8
+end
+local function capture(value)
+	return function()
+		return value
+	end
+end
+local produce = TS.async(function()
+	return pair()
+end, true)
+local forward = TS.async(function()
+	return produce()
+end, true)
+local read = TS.async(function(row)
+	local a, b = TS.await(produce(), true)
+	local saved = { TS.await(produce(), true) }
+	local single = TS.await(row)
+	local direct = { pair() }
+	print(TS.await(produce(), true))
+	return TS.await(forward(), true)
+end, true)
+return nil
+"
+`;
+
 exports[`bounds the expansion of recursive generic results 1`] = `
 "local function create(value)
 	local child = {

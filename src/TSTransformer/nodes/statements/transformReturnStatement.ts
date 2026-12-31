@@ -1,13 +1,15 @@
 import luau from "@roblox-ts/luau-ast";
+import { errors } from "Shared/diagnostics";
 import { assert } from "Shared/util/assert";
 import { SYMBOL_NAMES, TransformState } from "TSTransformer";
+import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { transformExpression } from "TSTransformer/nodes/expressions/transformExpression";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
 import { isReturnBlockedByTryStatement } from "TSTransformer/util/isBlockedByTryStatement";
 import { skipDownwards } from "TSTransformer/util/traversal";
 import { getFirstDefinedSymbol, isLuaTupleType, isPossiblyType, isUndefinedType } from "TSTransformer/util/types";
-import { getDeclarationSignature, validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
+import { getFunctionReturnType, validateTupleAssignment } from "TSTransformer/util/validateLuaTuple";
 import ts from "typescript";
 
 function isTupleMacro(state: TransformState, expression: ts.CallExpression) {
@@ -57,12 +59,19 @@ export function transformReturnStatementInner(
 
 	const fn = ts.getContainingFunction(returnExp);
 	assert(fn);
-	const returnType = getDeclarationSignature(state, fn).getReturnType();
-	validateTupleAssignment(state, inner, state.getType(returnExp), returnType);
+	const returnType = getFunctionReturnType(state, fn);
+	const type = state.getType(returnExp);
+	validateTupleAssignment(state, inner, type, returnType);
 
 	let expression: luau.Expression | luau.List<luau.Expression> = value;
-	if (isLuaTupleType(state)(returnType)) {
-		expression = luau.isArray(value) ? value.members : luau.call(luau.globals.unpack, [value]);
+	const tuple = isLuaTupleType(state);
+	if (tuple(returnType)) {
+		// a returned promise is adopted by the async wrapper, so only unpack a tuple itself
+		if (!ts.isAsyncFunction(fn) || tuple(type)) {
+			expression = luau.isArray(value) ? value.members : luau.call(luau.globals.unpack, [value]);
+		} else if (type.isUnion() && type.types.some(tuple)) {
+			DiagnosticService.addDiagnostic(errors.noMixedLuaTupleReturn(returnExp));
+		}
 	}
 
 	luau.list.pushList(result, prereqs.statements);
