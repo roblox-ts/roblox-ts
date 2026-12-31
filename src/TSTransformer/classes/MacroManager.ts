@@ -12,7 +12,7 @@ function getType(typeChecker: ts.TypeChecker, node: ts.Node) {
 	return typeChecker.getTypeAtLocation(skipUpwards(node));
 }
 
-const TYPES_NOTICE = "\nYou may need to update your @rbxts/compiler-types!";
+const TYPES_NOTICE = "\nCheck that @rbxts/compiler-types matches your compiler and @rbxts/types is up to date.";
 
 export const SYMBOL_NAMES = {
 	globalThis: "globalThis",

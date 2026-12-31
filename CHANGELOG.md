@@ -10,6 +10,7 @@
 		+table.insert(array, value())
 		```
 - TypeScript dependency updated to 5.9.3 ([#2984][2984])
+- Added the `rbxts.noCompilerHeader` option to omit the compiler version comment ([#3089][3089])
 - Added support for TypeScript project references ([#3041][3041])
 	- `rbxtsc -p game` now builds referenced projects in dependency order, including in watch mode
 	- based on [#3002][3002] by [@jackTabsCode](https://github.com/jackTabsCode)
@@ -41,6 +42,8 @@
 - Fixed `for...of` loops dropping variadic elements from `IterableFunction<LuaTuple<T>>` ([#3044][3044])
 - Fixed tuple iterator loops and array spreads continuing after the first return value is `undefined` ([#3064][3064])
 - Fixed stored `LuaTuple` values being wrapped again by collection methods and missing entries becoming empty tables ([#3101][3101])
+- Fixed storing multiple return values from `new` expressions typed as `LuaTuple` ([#3182][3182])
+- Fixed returning function expressions from `try` blocks ([#3202][3202])
 - Fixed callbacks whose generic `this` type resolves to `void` emitting an unnecessary `self` parameter ([#3078][3078])
 - Fixed direct and optional calls shifting arguments when a function expects a `this` receiver ([#3082][3082])
 - Fixed async functions continuing to run after cancellation ([#2957][2957])
@@ -51,6 +54,7 @@
 - Fixed type-only imports and exports emitting runtime code or redirecting local variable access to the exports table ([#3064][3064])
 - Added path alias rewriting for hand-written `.d.ts` files copied to the output directory ([#2813][2813])
 	- local imports and re-exports using `baseUrl` or `paths` now use relative paths, matching generated declarations
+- Fixed imports when multiple symlinked packages point to the same directory ([#3174][3174])
 - Fixed output directory layout when `rootDirs` entries share a name prefix, such as `src` and `src-extra` ([#3072][3072])
 - Added a diagnostic for unsupported iteration types instead of crashing during `for...of` loops or array spreads ([#3052][3052])
 	- based on [#2972][2972] by [@evilbocchi](https://github.com/evilbocchi)
@@ -60,7 +64,19 @@
 - The CLI now requires Node.js `^20.19.0 || ^22.12.0 || >=23` due to the yargs update ([#2935][2935])
 - The compiler now requires `@rbxts/types` 1.0.950+, even if your project doesn't use the new `vector` math macros ([#2916][2916])
 - The TypeScript update includes new diagnostics and type-checking changes: [5.6](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html), [5.7](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-7.html), [5.8](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-8.html), and [5.9](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html)
-	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3
+	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3. Check which TypeScript version each plugin loads
+- Update the compiler and both type packages together with `npm install -D roblox-ts@3.1.0 @rbxts/compiler-types@compiler-3.1.0 @rbxts/types@latest`
+	- `^3.0.0` accepts the new compiler, but `^3.0.0-types.0` excludes the new compiler types
+	- if `MacroManager` cannot find `vector` or `vector.add`, update `@rbxts/types`
+- Give each build its own `outDir`, `declarationDir` and `tsBuildInfoFile` ([#3041][3041], [#3191][3191])
+	- the compiler can delete files it did not generate, including output from another config
+	- move hand-written files to your source tree before building and list imported source folders in `rootDirs` or `include`
+	- move symlinks and junctions out of the output tree ([#3195][3195])
+	- keep the selected Rojo project and any external `--noInclude` runtime outside output directories ([#3196][3196], [#3198][3198])
+- Calling a detached method now passes `nil` for the missing receiver ([#3082][3082])
+	- if a Luau function takes no `self`, declare it with `this: void`, e.g. `fromArray(this: void, values: number[]): Tree`
+- Bitwise `~` now reports an error for non-number operands ([#3214][3214])
+	- if a narrowed generic still triggers the diagnostic, assign it to a `number` local before applying `~`
 - Accessing a tuple's `length` property now reports an error. Use `.size()` instead ([#2962][2962])
 - Using `LuaTuple` as a type argument where a generic expects a single value now reports an error ([#3163][3163], [#3167][3167])
 	- use a regular tuple to store values, or constrain the type parameter to `LuaTuple` for multiple returns
@@ -836,8 +852,17 @@ Changes prior to 1.0.0-beta.0 have been removed from this page since the entire 
 [3082]: https://github.com/roblox-ts/roblox-ts/pull/3082
 [3083]: https://github.com/roblox-ts/roblox-ts/pull/3083
 [3087]: https://github.com/roblox-ts/roblox-ts/pull/3087
+[3089]: https://github.com/roblox-ts/roblox-ts/pull/3089
 [3090]: https://github.com/roblox-ts/roblox-ts/pull/3090
 [3101]: https://github.com/roblox-ts/roblox-ts/pull/3101
 [3163]: https://github.com/roblox-ts/roblox-ts/pull/3163
 [3167]: https://github.com/roblox-ts/roblox-ts/pull/3167
+[3174]: https://github.com/roblox-ts/roblox-ts/pull/3174
+[3182]: https://github.com/roblox-ts/roblox-ts/pull/3182
+[3191]: https://github.com/roblox-ts/roblox-ts/pull/3191
+[3195]: https://github.com/roblox-ts/roblox-ts/pull/3195
+[3196]: https://github.com/roblox-ts/roblox-ts/pull/3196
+[3198]: https://github.com/roblox-ts/roblox-ts/pull/3198
+[3202]: https://github.com/roblox-ts/roblox-ts/pull/3202
+[3214]: https://github.com/roblox-ts/roblox-ts/pull/3214
 [roblox-ts/luau-ast#483]: https://github.com/roblox-ts/luau-ast/pull/483
