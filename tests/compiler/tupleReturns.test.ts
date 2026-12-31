@@ -125,9 +125,19 @@ it.each([
 	);
 });
 
+it.each([
+	["T extends Promise<Pair> | undefined", "T"],
+	["T extends Pair | undefined", "Promise<T>"],
+])("checks the constraint of %s when awaiting a generic", (parameter, type) => {
+	expectDiagnostic(
+		`async function read<${parameter}>(p: ${type}) { const row = await p; if (row) print(row[1]); }`,
+		errors.noAwaitLuaTuple,
+	);
+});
+
 it("allows discarded awaits, multiple returns from expect and ordinary tuple tables", () => {
 	const output = project.compileSource(`${prelude}
-		async function read(p: Promise<Pair>, row: Promise<Row>, flag: boolean) {
+		async function read<T extends Promise<Row>>(p: Promise<Pair>, row: T, flag: boolean) {
 			await p;
 			void (await p as Pair);
 			flag && (print(), await p);
