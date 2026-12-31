@@ -53,6 +53,31 @@ it("keeps sibling rootDirs with a shared name prefix under their common output d
 	expect(fs.existsSync(fixture.file("out/game/nested/value.luau"))).toBe(false);
 });
 
+it.each([
+	'export { value } from "../shared/used";',
+	'import type { Value } from "../shared/used"; export const value: Value = 42;',
+])("keeps imports outside the configured output layout from writing beside outDir: %s", source => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src"] });
+	fixture.write("game/src/index.ts", source);
+	fixture.write("game/shared/used.ts", "export type Value = number; export const value = 42;");
+	fixture.write("out/shared/used.luau", "return 123");
+
+	const result = fixture.createBuild().build();
+	expect(result.emitSkipped).toBe(true);
+	expect(formatDiagnostics(result.diagnostics)).toContain("rootDirs");
+	expect(fixture.read("out/shared/used.luau")).toBe("return 123");
+});
+
+it("emits an imported sibling listed in rootDirs even when include omits it", () => {
+	fixture.project("game", [], { rootDir: undefined, rootDirs: ["src", "shared"] });
+	fixture.write("game/src/index.ts", 'export { value } from "../shared/used";');
+	fixture.write("game/shared/used.ts", "export const value = 42;");
+
+	expectSuccess(fixture.createBuild().build());
+	expect(fixture.read("out/game/src/init.luau")).toContain('"shared", "used"');
+	expect(fixture.read("out/game/shared/used.luau")).toContain("local value = 42");
+});
+
 it("ignores additional missing type roots", () => {
 	fixture.project("game", [], { typeRoots: ["../node_modules/@rbxts", "../missing"] });
 
