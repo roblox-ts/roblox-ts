@@ -7,7 +7,7 @@ import { DEFAULT_PROJECT_OPTIONS } from "Shared/constants";
 import { getCanonicalFileName } from "Shared/util/getCanonicalFileName";
 import ts from "typescript";
 
-import { ReferenceFixture } from "../referenceFixture";
+import { expectSuccess, ReferenceFixture } from "../referenceFixture";
 
 let fixture: ReferenceFixture;
 beforeEach(() => {
@@ -41,6 +41,45 @@ it("classifies declarations separately from compilable source files", () => {
 
 	expect(isCompilableFile(fixture.file("src/file.d.ts"))).toBe(false);
 	expect(isCompilableFile(fixture.file("src/file.tsx"))).toBe(true);
+});
+
+it.each([false, true])("expands global declaration changes to all files (directOnly=%s)", direct => {
+	fixture.project("game", [], { assumeChangesOnlyAffectDirectDependencies: direct });
+	fixture.write("game/src/values.d.ts", "declare function values(): number;");
+	fixture.write("game/src/other.ts", "export const other = 1;");
+	const data = createProjectData(fixture.file("game/tsconfig.json"), { ...DEFAULT_PROJECT_OPTIONS });
+	const { fileNames, options } = getParsedCommandLine(data);
+	const builder = createProgramFactory(data, options)(fileNames, undefined);
+	const values = ts.normalizePath(fixture.file("game/src/values.d.ts"));
+	const changed = getChangedFilePaths(builder, [values]);
+
+	expect(changed).toContain(getCanonicalFileName(values));
+	expect(changed).toContain(getCanonicalFileName(ts.normalizePath(fixture.file("game/src/index.ts"))));
+	expect(changed).toContain(getCanonicalFileName(ts.normalizePath(fixture.file("game/src/other.ts"))));
+});
+
+it.each([
+	[
+		"global script",
+		"declare function values(): [number, string];",
+		"declare function values(): LuaTuple<[number, string]>;",
+	],
+	[
+		"global augmentation",
+		"export {}; declare global { function values(): [number, string]; }",
+		"export {}; declare global { function values(): LuaTuple<[number, string]>; }",
+	],
+])("re-emits files affected by a changed %s", (_, before, after) => {
+	fixture.project("game");
+	fixture.write("game/src/values.d.ts", before);
+	fixture.write("game/src/main.ts", "const [a, b] = values();\nprint(a, b);");
+	const build = fixture.createBuild();
+
+	expectSuccess(build.build());
+	fixture.write("game/src/values.d.ts", after);
+	expectSuccess(build.build());
+
+	expect(fixture.read("out/game/main.luau")).toBe("local a, b = values()\nprint(a, b)\nreturn nil\n");
 });
 
 it("tracks changed scripts in builders without a module dependency map", () => {

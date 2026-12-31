@@ -31,9 +31,18 @@ export function getChangedFilePaths(program: ts.BuilderProgram, pathHints?: Arra
 	}
 
 	const changedFilesSet = new Set<string>();
+	const rootProgram = program.getProgram();
 
 	const search = (filePath: string) => {
 		changedFilesSet.add(filePath);
+		if (buildState.fileInfos?.get(filePath as ts.Path)?.affectsGlobalScope) {
+			for (const sourceFile of rootProgram.getSourceFiles()) {
+				if (!rootProgram.isSourceFileDefaultLibrary(sourceFile)) {
+					changedFilesSet.add(getCanonicalFileName(ts.normalizePath(sourceFile.fileName)));
+				}
+			}
+			return;
+		}
 		reversedReferencedMap.get(filePath)?.forEach(refFilePath => {
 			if (!changedFilesSet.has(refFilePath)) {
 				changedFilesSet.add(refFilePath);
