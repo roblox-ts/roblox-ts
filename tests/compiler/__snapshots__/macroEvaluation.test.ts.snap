@@ -116,7 +116,7 @@ return nil
 `;
 
 exports[`macro emit index offset folding 1`] = `
-"local result = table.remove(array, index())
+"local result = table.remove(array, (index()))
 local large = (table.find(array, 42, index() - 1e16 + 1) or 0) - 1
 local fractional = (table.find(array, 42, index() + 0.13 + 1) or 0) - 1
 return nil
@@ -169,11 +169,11 @@ end
 local _exp = xs
 table.insert(_exp, change() + 1, 7)
 local _exp_1 = xs
-table.insert(_exp_1, change())
+table.insert(_exp_1, (change()))
 local _exp_2 = text
-local tail = string.sub(_exp_2, change())
+local tail = string.sub(_exp_2, (change()))
 local saved = xs
-table.insert(saved, change())
+table.insert(saved, (change()))
 return nil
 "
 `;
@@ -338,7 +338,7 @@ exports[`macro emit optional discarded macro results 1`] = `
 "local i = 0
 local _result = xs
 if _result ~= nil then
-	local _ = table.find(_result, bump()) ~= nil
+	local _ = table.find(_result, (bump())) ~= nil
 end
 local _result_1 = xs
 if _result_1 ~= nil then
@@ -513,8 +513,16 @@ return nil
 "
 `;
 
+exports[`macro emit scalar calls in final and non-final positions 1`] = `
+"table.insert(array, (p:expect()))
+local found = table.find(array, (p:expect())) ~= nil
+local fromIndex = (table.find(array, p:expect(), 2) or 0) - 1
+return nil
+"
+`;
+
 exports[`macro emit single array insertion 1`] = `
-"table.insert(array, value())
+"table.insert(array, (value()))
 return nil
 "
 `;

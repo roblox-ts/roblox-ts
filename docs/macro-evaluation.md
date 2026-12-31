@@ -28,7 +28,8 @@ survive the AST library's shallow cloning.
   only handles control flow introduced by macros, asserting unsupported shapes.
 - `evaluation/plan.ts` decides captures, emits prerequisites in source order, and
   substitutes the actual values. Substitution restores indexability and arithmetic
-  folding that opaque references temporarily hide.
+  folding that opaque references temporarily hide. When substitution exposes a call
+  in the final argument position, parentheses keep it from passing extra values.
 - `evaluation/effects.ts` summarizes emitted code and checks whether evaluations
   can exchange positions. Unknown operations are conservative.
 - `evaluation/facts.ts` attaches binding identity, primitive-value information,

@@ -89,7 +89,7 @@ local function step()
 end
 local _key = key
 local row = {
-	[_key] = (table.find(scores, step()) or 0) - 1,
+	[_key] = (table.find(scores, (step())) or 0) - 1,
 }
 local _key_1 = key
 local map = {

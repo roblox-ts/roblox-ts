@@ -7,7 +7,7 @@
 		-local _array = array
 		-local _arg0 = value()
 		-table.insert(_array, _arg0)
-		+table.insert(array, value())
+		+table.insert(array, (value()))
 		```
 - TypeScript dependency updated to 5.9.3 ([#2984][2984])
 - Added support for TypeScript project references ([#3041][3041])

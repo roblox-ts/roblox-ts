@@ -523,6 +523,22 @@ export = () => {
 		expect(object["run"]([1].map(change)[0])).to.equal(1);
 	});
 
+	it("should pass only the first result of an inlined scalar call", () => {
+		const event = {
+			Connect(callback: (value: number, extra: number) => void) {
+				callback(1, 2);
+				return { Disconnect() {} };
+			},
+		} as unknown as RBXScriptSignal<(value: number, extra: number) => void>;
+
+		const p = Promise.fromEvent(event);
+		const values = new Array<number>();
+		values.push(p.expect());
+		expect(values[0]).to.equal(1);
+		expect(values.includes(p.expect())).to.equal(true);
+		expect(values.indexOf(p.expect(), 0)).to.equal(0);
+	});
+
 	it("should pass one nil argument when an inlined scalar call returns no values", () => {
 		const empty = (): undefined => {};
 		expect(typeOf(empty())).to.equal("nil");
