@@ -72,12 +72,17 @@ function getConstructorInterface(typeChecker: ts.TypeChecker, name: string) {
 	throw new ProjectError(`MacroManager could not find interface for ${name}` + TYPES_NOTICE);
 }
 
-function getGlobalSymbolByNameOrThrow(typeChecker: ts.TypeChecker, name: string, meaning: ts.SymbolFlags) {
+function findGlobalSymbol(typeChecker: ts.TypeChecker, name: string, meaning: ts.SymbolFlags) {
 	const symbol = typeChecker.resolveName(name, undefined, meaning, false);
-	if (symbol) {
-		return ts.skipAlias(symbol, typeChecker);
+	return symbol && ts.skipAlias(symbol, typeChecker);
+}
+
+function getGlobalSymbolByNameOrThrow(typeChecker: ts.TypeChecker, name: string, meaning: ts.SymbolFlags) {
+	const symbol = findGlobalSymbol(typeChecker, name, meaning);
+	if (!symbol) {
+		throw new ProjectError(`MacroManager could not find symbol for ${name}` + TYPES_NOTICE);
 	}
-	throw new ProjectError(`MacroManager could not find symbol for ${name}` + TYPES_NOTICE);
+	return symbol;
 }
 
 function getConstructorSymbol(node: ts.InterfaceDeclaration) {
@@ -119,10 +124,13 @@ export class MacroManager {
 		}
 
 		for (const [className, methods] of Object.entries(PROPERTY_CALL_MACROS)) {
-			const symbol = getGlobalSymbolByNameOrThrow(typeChecker, className, ts.SymbolFlags.Interface);
+			// older @rbxts/types can lack the vector interface or just its math methods
+			const optional = className === "vector";
+			const getSymbol = optional ? findGlobalSymbol : getGlobalSymbolByNameOrThrow;
+			const symbol = getSymbol(typeChecker, className, ts.SymbolFlags.Interface);
 
 			const methodMap = new Map<string, ts.Symbol>();
-			for (const declaration of symbol.declarations ?? []) {
+			for (const declaration of symbol?.declarations ?? []) {
 				if (ts.isInterfaceDeclaration(declaration)) {
 					for (const member of declaration.members) {
 						if (ts.isMethodSignature(member) && ts.isIdentifier(member.name)) {
@@ -136,12 +144,13 @@ export class MacroManager {
 
 			for (const [methodName, macro] of Object.entries(methods)) {
 				const methodSymbol = methodMap.get(methodName);
-				if (!methodSymbol) {
+				if (methodSymbol) {
+					this.propertyCallMacros.set(methodSymbol, macro);
+				} else if (!optional) {
 					throw new ProjectError(
 						`MacroManager could not find method for ${className}.${methodName}` + TYPES_NOTICE,
 					);
 				}
-				this.propertyCallMacros.set(methodSymbol, macro);
 			}
 		}
 

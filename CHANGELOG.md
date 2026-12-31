@@ -19,7 +19,7 @@
 	- string indexing uses zero-based UTF-8 byte offsets; invalid or out-of-bounds indices return `undefined`
 	- array destructuring of strings follows UTF-8 character iteration
 - Added support for iterating over `SharedTable` ([#2938][2938])
-- Added math macros for the `vector` type ([#2916][2916])
+- Added math macros for the `vector` type with `@rbxts/types` 1.0.950+ ([#2916][2916])
 - Improved destructuring emit to avoid unnecessary temporaries ([#2946][2946], [#3090][3090])
 	- single named object bindings and standalone assignments to identifiers can now omit the receiver temporary
 	- for example, `const { Terrain } = game.GetService("Workspace")` now emits `local Terrain = game:GetService("Workspace").Terrain`
@@ -58,7 +58,6 @@
 
 ### **Breaking Changes**
 - The CLI now requires Node.js `^20.19.0 || ^22.12.0 || >=23` due to the yargs update ([#2935][2935])
-- The compiler now requires `@rbxts/types` 1.0.950+, even if your project doesn't use the new `vector` math macros ([#2916][2916])
 - The TypeScript update includes new diagnostics and type-checking changes: [5.6](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html), [5.7](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-7.html), [5.8](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-8.html), and [5.9](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-9.html)
 	- custom TypeScript transformer plugins may also need updates for TypeScript 5.9.3
 - Accessing a tuple's `length` property now reports an error. Use `.size()` instead ([#2962][2962])
