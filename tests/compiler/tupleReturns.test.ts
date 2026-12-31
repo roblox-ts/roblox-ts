@@ -149,8 +149,12 @@ it.each([
 	project.compileSource(prelude + read("Row"));
 });
 
-it("terminates when a generic constraint refers back to the same Promise", () => {
+it("bounds both repeated and expanding Promise constraints", () => {
 	project.compileSource(`
+		type Chain<X> = Promise<X | Chain<[X]> | Chain<{ next: X }>>;
+		async function expand<U, T extends Chain<number> | U>(p: Promise<T>) {
+			const row = await p;
+		}
 		async function read<U, T extends Promise<T> | U>(p: Promise<T>) {
 			const row = await p;
 		}

@@ -8,6 +8,9 @@ import { skipDownwards } from "TSTransformer/util/traversal";
 import { isLuaTupleType } from "TSTransformer/util/types";
 import ts from "typescript";
 
+// a branching recursive Promise can produce fresh types on every path
+const MAX_PROMISE_TYPES = 32;
+
 function isResultUnused(node: ts.Expression): boolean {
 	const parent = node.parent;
 	if (
@@ -51,7 +54,7 @@ export function transformAwaitExpression(state: TransformState, prereqs: Prereqs
 			return false;
 		}
 		seen.add(result);
-		return someAlternative(result, part => tuple(part) || resolvesTuple(part));
+		return someAlternative(result, part => tuple(part) || (seen.size < MAX_PROMISE_TYPES && resolvesTuple(part)));
 	}
 
 	if (!isResultUnused(node) && someAlternative(state.getType(node.expression), resolvesTuple)) {
