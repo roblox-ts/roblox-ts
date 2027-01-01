@@ -8,6 +8,18 @@ return {
 "
 `;
 
+exports[`emits a native loop when spreading pairs 1`] = `
+"local _array = {}
+local _length = #_array
+for _element, _element_1 in pairs({ "a", "b" }) do
+	_length += 1
+	_array[_length] = { _element, _element_1 }
+end
+local entries = _array
+return nil
+"
+`;
+
 exports[`emits consecutive writes after mixed array and iterable spreads 1`] = `
 "local _array = {}
 local _length = #_array

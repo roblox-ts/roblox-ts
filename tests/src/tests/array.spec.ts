@@ -418,6 +418,25 @@ export = () => {
 		expect(chunks.map(chunk => chunk[0]).join("")).to.equal("abcde");
 	});
 
+	it("should spread stateless iterators", () => {
+		const entries = [...pairs(["a", "b", "c"])];
+		expect(entries.map(([index, value]) => `${index}${value}`).join(",")).to.equal("1a,2b,3c");
+
+		const count = (...args: Array<unknown>) => args.size();
+		expect(count(...pairs({ x: 1, y: 2 }))).to.equal(2);
+	});
+
+	it("should keep every value when spreading variadic tuple iterators", () => {
+		const rows = [[1], [2, 3, 4]];
+		let index = 0;
+		const iterator = (() => {
+			const row = rows[index++];
+			return $tuple(...(row ?? []));
+		}) as never as IterableFunction<LuaTuple<[number, ...Array<number>]>>;
+
+		expect([...iterator].map(row => row.size()).join(",")).to.equal("1,3");
+	});
+
 	it("should count elements between spreads only once", () => {
 		const values = [0, ...new Set([1]), 2, ...new Set([3]), 4];
 		expect(values.join(",")).to.equal("0,1,2,3,4");
