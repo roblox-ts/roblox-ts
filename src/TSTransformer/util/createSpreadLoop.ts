@@ -6,6 +6,7 @@ import { Prereqs } from "TSTransformer/classes/Prereqs";
 import { createAssignmentExpression } from "TSTransformer/util/assignment";
 import { breakIf } from "TSTransformer/util/breakIf";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
+import { getFixedTupleIds } from "TSTransformer/util/getFixedTupleIds";
 import {
 	isDefinitelyType,
 	isGeneratorType,
@@ -92,19 +93,29 @@ export function createSpreadLoop(
 		ids = luau.list.make(key, value);
 		append(luau.array([key, value]));
 	} else if (isDefinitelyType(type, isIterableFunctionLuaTupleType(state))) {
-		const iterator = prereqs.pushToVar(expression, "iterFunc");
-		const results = body.pushToVar(luau.array([luau.call(iterator)]), "results");
+		const elements = getFixedTupleIds(state, type);
+		if (elements) {
+			// a native loop passes the state and control values that stateless iterators like pairs() need
+			ids = luau.list.make<luau.AnyIdentifier>(...elements);
+			append(luau.array(elements));
+		} else {
+			const iterator = prereqs.pushToVar(expression, "iterFunc");
+			const results = body.pushToVar(luau.array([luau.call(iterator)]), "results");
 
-		// only the first return determines whether the iterator is done
-		const first = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
-			expression: results,
-			index: luau.number(1),
-		});
-		body.push(breakIf(luau.binary(first, "==", luau.nil())));
-		append(results);
-		return luau.list.make(
-			luau.create(luau.SyntaxKind.WhileStatement, { condition: luau.bool(true), statements: body.statements }),
-		);
+			// only the first return determines whether the iterator is done
+			const first = luau.create(luau.SyntaxKind.ComputedIndexExpression, {
+				expression: results,
+				index: luau.number(1),
+			});
+			body.push(breakIf(luau.binary(first, "==", luau.nil())));
+			append(results);
+			return luau.list.make(
+				luau.create(luau.SyntaxKind.WhileStatement, {
+					condition: luau.bool(true),
+					statements: body.statements,
+				}),
+			);
+		}
 	} else if (isDefinitelyType(type, isIterableFunctionType(state))) {
 		ids = singleValue("result");
 	} else if (isDefinitelyType(type, isGeneratorType(state))) {

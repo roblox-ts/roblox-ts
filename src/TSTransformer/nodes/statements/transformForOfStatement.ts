@@ -1,6 +1,5 @@
 import luau from "@roblox-ts/luau-ast";
 import { errors } from "Shared/diagnostics";
-import { assert } from "Shared/util/assert";
 import { SYMBOL_NAMES, TransformState } from "TSTransformer";
 import { DiagnosticService } from "TSTransformer/classes/DiagnosticService";
 import { Prereqs } from "TSTransformer/classes/Prereqs";
@@ -17,6 +16,7 @@ import { breakIf } from "TSTransformer/util/breakIf";
 import { convertToIndexableExpression } from "TSTransformer/util/convertToIndexableExpression";
 import { createHoistDeclaration } from "TSTransformer/util/createHoistDeclaration";
 import { ensureTransformOrder } from "TSTransformer/util/ensureTransformOrder";
+import { getFixedTupleIds } from "TSTransformer/util/getFixedTupleIds";
 import { getLiteralNumberValue } from "TSTransformer/util/getLiteralNumberValue";
 import { getStatements } from "TSTransformer/util/getStatements";
 import { skipDownwards } from "TSTransformer/util/traversal";
@@ -115,28 +115,6 @@ function tryInlinePattern(
 	}
 	luau.list.pushList(initializers, bindings.statements);
 	return ids;
-}
-
-function getFixedTupleIds(state: TransformState, type: ts.Type) {
-	// an alias may hide the LuaTuple type arguments and a bounded generic may have no fixed width
-	const result = type.getCallSignatures()[0].getReturnType();
-	const tuple =
-		result.isIntersection() &&
-		result.types.find((part): part is ts.TupleTypeReference => state.typeChecker.isTupleType(part))?.target;
-	if (!tuple || tuple.combinedFlags & ts.ElementFlags.Variable) {
-		return undefined;
-	}
-
-	const labels = tuple.labeledElementDeclarations;
-	assert(labels);
-	return tuple.elementFlags.map((_, i) => {
-		const label = labels[i];
-		const name =
-			label && ts.isIdentifier(label.name) && luau.isValidIdentifier(label.name.text)
-				? label.name.text
-				: "element";
-		return luau.tempId(name);
-	});
 }
 
 function prependBindingHoists(

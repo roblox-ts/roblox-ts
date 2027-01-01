@@ -10,6 +10,13 @@ it("emits a module export", () => {
 	expect(output).toMatchSnapshot();
 });
 
+it("emits a native loop when spreading pairs", () => {
+	const project = createTestProject();
+	const output = project.compileSource('const entries = [...pairs(["a", "b"])];');
+
+	expect(output).toMatchSnapshot();
+});
+
 it("emits consecutive writes after mixed array and iterable spreads", () => {
 	const project = createTestProject();
 	const output = project.compileSource(`
